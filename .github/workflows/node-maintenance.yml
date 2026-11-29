@@ -30,6 +30,10 @@ on:
         description: 'Restart one deployment (namespace/name, e.g. apps/itineris) so it picks up a changed Secret or ConfigMap'
         type: string
         default: ''
+      run_cronjob:
+        description: 'Run one CronJob now (namespace/name, e.g. apps/synt-export), as its schedule would; waits up to 65 min and prints only its outcome and duration'
+        type: string
+        default: ''
       tune_leader_election:
         description: 'k3s on slow storage: let controllers survive slow etcd (lease 60s / renew 45s / retry 10s) via a config.yaml.d drop-in, then restart k3s once'
         type: boolean
@@ -423,6 +427,37 @@ jobs:
             || { echo "::error::rollout_restart must be namespace/name"; exit 1; }
           ns="${TARGET%%/*}"; name="${TARGET#*/}"
           tailscale ssh "root@${CONTROL}" "k3s kubectl -n '$ns' rollout restart deployment/'$name' && k3s kubectl -n '$ns' rollout status deployment/'$name' --timeout=240s"
+
+      # A CronJob's run, now. The Job is made from the CronJob and owned by it,
+      # so its success counts as the CronJob's last success (what nightwatch
+      # reads for synt-export). Only its outcome and duration are printed: a
+      # job's own log can name things this public log must not, so it stays
+      # in the cluster (kubectl -n <ns> logs job/<name>).
+      - name: Run CronJob now
+        if: ${{ inputs.run_cronjob != '' }}
+        env:
+          TARGET: ${{ inputs.run_cronjob }}
+        run: |
+          # Strict: the value goes into a root shell on the node.
+          [[ "$TARGET" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] \
+            || { echo "::error::run_cronjob must be namespace/name"; exit 1; }
+          ns="${TARGET%%/*}"; name="${TARGET#*/}"
+          tailscale ssh "root@${CONTROL}" "NS='$ns' CJ='$name' bash -s" <<'EOS'
+            K="k3s kubectl -n $NS"
+            job="${CJ:0:40}-manual-$(date +%s)"
+            $K create job "$job" --from="cronjob/$CJ" >/dev/null || exit 1
+            echo "started $job"
+            start=$(date +%s)
+            while :; do
+              conds="$($K get job "$job" -o jsonpath='{.status.conditions[?(@.status=="True")].type}' 2>/dev/null)"
+              case " $conds " in
+                *" Complete "*) echo "Complete after $(( $(date +%s) - start ))s"; exit 0 ;;
+                *" Failed "*) echo "Failed after $(( $(date +%s) - start ))s"; exit 1 ;;
+              esac
+              if [ $(( $(date +%s) - start )) -gt 3900 ]; then echo "still running after 65 min"; exit 1; fi
+              sleep 15
+            done
+          EOS
 
       # Read-only: everything an "are the backups healthy?" question needs. The
       # repository password is reported only as its length and whether it is

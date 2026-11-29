@@ -1,0 +1,115 @@
+---
+# Every night at 04:00 IST, send agentfest's new and changed Claude Code
+# sessions to synt (synt-export.py, beside this file), so the archive is
+# current every morning.
+#
+# The sessions live in agentfest's home, a local-path volume on the control
+# plane, so this runs there and mounts two corners of that volume: the session
+# transcripts, read-only, and the export's own state directory
+# (~/.local/state/synt-export: what was sent, a lock, runs.log). Running the
+# script by hand on agentfest uses the same state and lock, so the two never
+# overlap and neither sends what the other already has.
+#
+# A failed or missing run leaves the CronJob's lastSuccessfulTime behind;
+# nightwatch's `synt-export` check alerts once that is over 25 hours old.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: synt-export
+  labels:
+    app.kubernetes.io/name: synt-export
+spec:
+  schedule: "0 4 * * *"
+  timeZone: Asia/Kolkata
+  concurrencyPolicy: Forbid
+  # A run the controller missed (k3s restarting at 04:00) still starts within the hour.
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: synt-export
+    spec:
+      # One retry (a new pod). The whole Job, retry included, gets an hour:
+      # the script stops starting uploads at 40 minutes, waiting included.
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: synt-export
+          annotations:
+            # Velero backs up every pod volume unless told otherwise
+            # (defaultVolumesToFsBackup). agentfest excludes its home on
+            # purpose; this view of a corner of it must not be the way it gets in.
+            backup.velero.io/backup-volumes-excludes: home
+        spec:
+          restartPolicy: Never
+          # agentfest's home is a local-path volume on the control plane.
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: "true"
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            # agentfest's user, so the state stays its own.
+            runAsUser: 1000
+            runAsGroup: 100
+            # No fsGroup, deliberately: the kubelet must never re-own
+            # agentfest's files (see agentfest's values.yaml on the 567k-file walk).
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: export
+              # The image Nextcloud's syncthing-status sidecar runs on this node.
+              image: python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+              command:
+                - python3
+                - -I
+                - /script/synt-export.py
+                - --root=/projects
+                - --state=/state/state.json
+                - --url=http://synt.apps.svc.cluster.local:8080
+                # It waits for the 5-minute load to fall below 4 (Velero's
+                # nightly backup also starts at 04:00). Its memory floor is
+                # lower than the script's 25% default: this pod holds at most
+                # 128Mi and synt parses inside its own limits, while the node
+                # often sits at 15-25% available with agentfest's sessions open.
+                - --min-mem-pct=10
+              env:
+                # Log times in IST (POSIX form: musl has no zoneinfo here).
+                - name: TZ
+                  value: IST-5:30
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              # It streams files to synt one at a time; synt does the parsing,
+              # inside its own limits.
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 250m
+                  memory: 128Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: home
+                  mountPath: /projects
+                  subPath: .claude/projects
+                  readOnly: true
+                - name: home
+                  mountPath: /state
+                  subPath: .local/state/synt-export
+          volumes:
+            - name: script
+              configMap:
+                name: synt-export-script
+            - name: home
+              persistentVolumeClaim:
+                claimName: agentfest-home
