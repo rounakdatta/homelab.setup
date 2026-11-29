@@ -77,6 +77,10 @@ spec:
                 # 128Mi and synt parses inside its own limits, while the node
                 # often sits at 15-25% available with agentfest's sessions open.
                 - --min-mem-pct=10
+              env:
+                # Log times in IST (POSIX form: musl has no zoneinfo here).
+                - name: TZ
+                  value: IST-5:30
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -105,7 +109,7 @@ spec:
           volumes:
             - name: script
               configMap:
-                name: synt-export
+                name: synt-export-script
             - name: home
               persistentVolumeClaim:
                 claimName: agentfest-home

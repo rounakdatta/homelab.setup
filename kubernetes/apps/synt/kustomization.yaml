@@ -19,8 +19,10 @@ resources:
 
 configMapGenerator:
   # The ConfigMap's name carries a hash of the script, so the next run uses a
-  # changed one.
-  - name: synt-export
+  # changed one. Not "synt-export": kustomize rewrites a Role's resourceNames
+  # that match a generated ConfigMap's name, and nightwatch's Role names the
+  # CronJob synt-export.
+  - name: synt-export-script
     files:
       - export/synt-export.py
 
