@@ -3,10 +3,12 @@
 
 Every session transcript (<project>/<session>.jsonl under ~/.claude/projects)
 that is new, or has changed since it was last sent, is uploaded to synt's
-import API, one file at a time. Subagent and workflow transcripts are left out,
-as synt's own zip import leaves them out: the parent session holds each call.
-synt updates a session in place and leaves an unchanged one alone, so sending
-one twice adds nothing.
+import API, one file at a time. With --subagents, so is every subagent's
+(<project>/<session>/subagents/[workflows/<run>/]agent-<id>.jsonl), which a
+synt that reads them archives as a conversation of its own; without it they
+are left out, as older synt versions leave them out. synt updates a
+conversation in place and leaves an unchanged one alone, so sending one twice
+adds nothing.
 
 What has been sent is kept in a state file (path -> size and mtime). A file
 whose upload failed is not recorded, so the next run sends it again; losing the
@@ -35,7 +37,6 @@ import time
 import urllib.parse
 import uuid
 
-SKIP_DIRS = {"subagents", "workflows", "__MACOSX"}
 MAX_UPLOAD = 1000 << 20  # synt refuses request bodies over 1 GiB
 NOT_A_SESSION = "no Claude Code sessions found"
 KEPT_OLDER = "Kept the archived"
@@ -46,14 +47,26 @@ def log(msg):
     print(f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} synt-export: {msg}", flush=True)
 
 
-def session_files(root):
+def session_files(root, subagents):
     """Relative paths of the transcripts synt imports, as its zip import picks them."""
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS]
         rel_dir = os.path.relpath(dirpath, root)
+        parts = [] if rel_dir == "." else rel_dir.split(os.sep)
+        in_subagents = "subagents" in parts
+        keep = []
+        for d in dirnames:
+            if d == "__MACOSX" or (d == "subagents" and not subagents):
+                continue
+            if d == "workflows" and not in_subagents:
+                continue  # a workflow's scripts and state, not transcripts
+            keep.append(d)
+        dirnames[:] = keep
         for name in filenames:
-            if name.endswith(".jsonl") and not name.startswith("._"):
-                yield name if rel_dir == "." else os.path.join(rel_dir, name)
+            if not name.endswith(".jsonl") or name.startswith("._"):
+                continue
+            if in_subagents and not name.startswith("agent-"):
+                continue  # a workflow's journal, not a transcript
+            yield name if rel_dir == "." else os.path.join(rel_dir, name)
 
 
 def node_state():
@@ -189,6 +202,8 @@ def main():
     p.add_argument("--state", default=os.path.join(home, ".local/state/synt-export/state.json"))
     p.add_argument("--url", default=os.environ.get("SYNT_URL", "http://synt.apps.svc.cluster.local:8080"))
     p.add_argument("--full", action="store_true", help="send every session, whatever the state says")
+    p.add_argument("--subagents", action="store_true",
+                   help="send subagents' transcripts too (synt must read them: it archives them on its own)")
     p.add_argument("--dry-run", action="store_true", help="count what would be sent, send nothing")
     p.add_argument("--deadline", type=int, default=2400, help="seconds after which no new upload starts")
     p.add_argument("--max-load", type=float, default=4.0)
@@ -209,7 +224,7 @@ def main():
 
     state = load_state(args.state)
     sent_before = state["files"]
-    files = sorted(session_files(args.root))
+    files = sorted(session_files(args.root, args.subagents))
     present = set(files)
     candidates = []
     for rel in files:
@@ -223,7 +238,8 @@ def main():
     total_bytes = sum(c[2] for c in candidates)
     log(f"{len(files)} sessions, {len(candidates)} to send ({total_bytes / 1e6:.0f} MB)")
     if args.dry_run or not candidates:
-        summary = f"nothing to send; took {time.monotonic() - started:.0f}s"
+        summary = (f"dry run, nothing sent" if args.dry_run else "nothing to send") + \
+            f"; took {time.monotonic() - started:.0f}s"
         if not args.dry_run:
             state["files"] = {k: v for k, v in sent_before.items() if k in present}
             state["last_complete"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
