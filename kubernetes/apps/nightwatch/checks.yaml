@@ -175,6 +175,27 @@ checks:
     fail_below: 1
     fail_reason: the last nightly backup did not complete
 
+  # ---- synt: does the nightly export into it keep running? -------------------
+  # The CronJob synt-export (apps/synt/export) sends agentfest's new and changed
+  # Claude Code sessions to synt at 04:00 IST. Kubernetes records when a run of
+  # it last succeeded (a run started by hand counts too); a failed run, or one
+  # that never started, leaves that behind, and past 25 hours this fails: about
+  # 05:35 after a bad night. absent: fail, so one that has never succeeded says so.
+  - id: synt-export
+    name: synt export, last success
+    group: backups
+    display: {template: "{v} ago", repo: rounakdatta/synt, link: 'https://synt.taptappers.club/'}
+    every: 5m
+    for: 30m
+    absent: fail
+    json:
+      url: https://kubernetes.default.svc/apis/batch/v1/namespaces/apps/cronjobs/synt-export
+      bearer_file: /secrets/kube/token
+      ca_file: /secrets/kube/ca.crt
+      age: $.status.lastSuccessfulTime
+    fail_above: 25h
+    fail_reason: the nightly synt export has not succeeded
+
   # ---- Zepp: does the archive keep up with what Zepp has? --------------------
   - id: zepp-sync
     name: Last successful sync

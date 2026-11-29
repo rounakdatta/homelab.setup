@@ -1,9 +1,11 @@
 ---
-# The prober's two windows into the Kubernetes API, and nothing else:
+# The prober's windows into the Kubernetes API, and nothing else:
 # - the agentfest Deployment, to see whether Paseo is ready. Paseo listens on
 #   its own pod's loopback and has no Service, so readiness (its probe asks
 #   Paseo's /api/health) is the only outside view of it. `get` on one named
 #   object: no list, no watch, no secrets, no other workload.
+# - the synt-export CronJob, to see when the nightly export last succeeded
+#   (its status.lastSuccessfulTime). `get` on that one object, likewise.
 # - the node list, to see whether each node is Ready (the status page's Nodes
 #   table). `list` on nodes only: never nodes/proxy, which reaches the kubelet.
 apiVersion: v1
@@ -30,6 +32,28 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: nightwatch-read-agentfest
+subjects:
+  - kind: ServiceAccount
+    name: nightwatch-prober
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nightwatch-read-synt-export
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    resourceNames: ["synt-export"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nightwatch-read-synt-export
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nightwatch-read-synt-export
 subjects:
   - kind: ServiceAccount
     name: nightwatch-prober
