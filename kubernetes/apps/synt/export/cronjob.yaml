@@ -71,6 +71,12 @@ spec:
                 - --root=/projects
                 - --state=/state/state.json
                 - --url=http://synt.apps.svc.cluster.local:8080
+                # It waits for the 5-minute load to fall below 4 (Velero's
+                # nightly backup also starts at 04:00). Its memory floor is
+                # lower than the script's 25% default: this pod holds at most
+                # 128Mi and synt parses inside its own limits, while the node
+                # often sits at 15-25% available with agentfest's sessions open.
+                - --min-mem-pct=10
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
