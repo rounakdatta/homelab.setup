@@ -165,6 +165,19 @@ jobs:
       # Run from the prober's own pod, so a NetworkPolicy that shuts the prober
       # out fails here too. Check ids, states and workload names only: no hosts,
       # no URLs. Red when something runs with no check or a discovered check fails.
+      - name: TEMP synt-export RBAC check (read-only; remove before merge)
+        continue-on-error: true
+        run: |
+          set -x
+          kubectl -n apps get role nightwatch-read-synt-export -o jsonpath='{.metadata.namespace} {.rules}{"\n"}' || true
+          kubectl -n apps get rolebinding nightwatch-read-synt-export -o jsonpath='{.metadata.namespace} {.roleRef} {.subjects}{"\n"}' || true
+          kubectl -n apps get rolebinding nightwatch-read-agentfest -o jsonpath='{.metadata.namespace} {.subjects}{"\n"}' || true
+          kubectl auth can-i get cronjobs/synt-export -n apps --as=system:serviceaccount:apps:nightwatch-prober || true
+          kubectl auth can-i get cronjobs.batch/synt-export -n apps --as=system:serviceaccount:apps:nightwatch-prober || true
+          kubectl auth can-i get deployments.apps/agentfest -n apps --as=system:serviceaccount:apps:nightwatch-prober || true
+          kubectl -n apps get cronjob synt-export -o jsonpath='{.metadata.name} lastSchedule={.status.lastScheduleTime} lastSuccessful={.status.lastSuccessfulTime}{"\n"}' || true
+          kubectl -n apps get jobs -l app.kubernetes.io/name=synt-export -o custom-columns='JOB:.metadata.name,OWNER:.metadata.ownerReferences[0].kind,DONE:.status.succeeded,COMPLETED:.status.completionTime' || true
+
       - name: Monitoring (nightwatch discovery)
         continue-on-error: true
         run: timeout 120 kubectl -n apps exec deploy/nightwatch-prober -- /prober -discover -once -config=/config/checks.yaml
