@@ -14,6 +14,15 @@ helmCharts:
 
 resources:
   - ingress.yaml
+  # The nightly export of agentfest's Claude Code sessions into synt.
+  - export/cronjob.yaml
+
+configMapGenerator:
+  # The ConfigMap's name carries a hash of the script, so the next run uses a
+  # changed one.
+  - name: synt-export
+    files:
+      - export/synt-export.py
 
 # Velero skips the Meilisearch volume. It is a derived index: synt re-sends
 # every message from its SQLite database (the `data` volume, still backed up)
