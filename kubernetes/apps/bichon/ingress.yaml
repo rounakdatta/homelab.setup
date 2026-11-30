@@ -1,0 +1,40 @@
+---
+# mailarchives.taptappers.club: tailnet-only, and behind tinyauth (Google SSO)
+# as well as Bichon's own login, because what sits behind it is every archived
+# email. Off the tailnet the name points at an unroutable address.
+#
+# Big uploads (an MBOX of more than a few hundred MB) do not belong on this
+# door: Traefik's entrypoints keep their default 60 s read timeout. Import those
+# in-cluster, through bichon.apps.svc.cluster.local:15630.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bichon
+  namespace: apps
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: tailnet
+    traefik.ingress.kubernetes.io/router.middlewares: tinyauth-tinyauth@kubernetescrd
+    # nightwatch's check asks the Service directly (no tinyauth in the way), for
+    # the small JSON status rather than the WebUI's page.
+    nightwatch/name: Mail archives
+    nightwatch/path: /api/status
+    nightwatch/expect: "200"
+    nightwatch/repo: rustmailer/bichon
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - mailarchives.taptappers.club
+      secretName: mailarchives-tls-secret
+  rules:
+    - host: mailarchives.taptappers.club
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bichon
+                port:
+                  number: 15630

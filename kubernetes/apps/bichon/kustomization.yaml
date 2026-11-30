@@ -1,0 +1,42 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: apps
+
+# Bichon (github.com/rustmailer/bichon, AGPL-3.0): the email archive at
+# mailarchives.taptappers.club, tailnet-only (ingress.yaml). It pulls mail from
+# IMAP accounts or takes EML / MBOX / PST imports, indexes it, and serves search,
+# a WebUI and a REST API. One Rust process with embedded storage (Tantivy for
+# search, a zstd content-addressed blob store, an in-memory metadata store with a
+# WAL): no database, search engine or queue beside it, so one pod and one volume.
+#
+# No chart of its own, so app-template, as auth2api, warren and towerofhn.
+# Bumping Bichon is the image tag AND digest in values.yaml; bumping
+# app-template is the re-render described in warren's kustomization.
+#
+# Backups: Velero's nightly file-system backup (22:30 UTC) takes the whole `data`
+# volume, encrypted by Kopia before it reaches R2. Never exclude
+# bichon-indices/ the way synt excludes its Meilisearch volume: in Bichon's
+# community edition the Tantivy index is not derived. It is the only record of
+# each message's account, folder, UID and tags; the blobs are keyed by content
+# hash alone (crates/admin/src/reindex.rs upstream).
+#
+# The copy is taken while Bichon runs. A write landing mid-copy (an IMAP sync,
+# an import, Bichon's 12-hourly dedup pass) can leave that night's index
+# unopenable, and Velero still says Completed. On an idle archive that is rare,
+# and 90 nightly copies sit behind it: restore the night before. Bichon's own
+# backup engine is the consistent alternative (it pauses writes for its few
+# seconds of capture), at the cost of a second copy of the archive on disk.
+helmCharts:
+  - name: app-template
+    # OCI, not the retired bjw-s GitHub Pages repo (see auth2api).
+    repo: oci://ghcr.io/bjw-s-labs/helm
+    version: 5.1.0
+    releaseName: bichon
+    namespace: apps
+    valuesFile: values.yaml
+
+resources:
+  - ingress.yaml
+  - networkpolicy.yaml

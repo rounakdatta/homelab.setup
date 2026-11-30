@@ -24,6 +24,11 @@ charts:
     version: 5.1.0
     repo: oci://ghcr.io/bjw-s-labs/helm
     sha256: 620439b6817242f77862c034f5b4978388815f57df18cc85b667de268ae2473a
+  - path: kubernetes/apps/bichon/charts/app-template-5.1.0
+    chart: app-template
+    version: 5.1.0
+    repo: oci://ghcr.io/bjw-s-labs/helm
+    sha256: 620439b6817242f77862c034f5b4978388815f57df18cc85b667de268ae2473a
   - path: kubernetes/apps/bookstack/charts/bookstack-0.20.0
     chart: bookstack
     version: 0.20.0

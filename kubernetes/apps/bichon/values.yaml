@@ -1,0 +1,171 @@
+# Values for bjw-s app-template 5.1.0 (oci://ghcr.io/bjw-s-labs/helm).
+#
+# Bichon ships one image and a `docker run`, not a chart:
+#
+#   docker run -p 15630:15630 -v ./bichon-data:/data --user 1000:1000 \
+#     -e BICHON_ROOT_DIR=/data -e BICHON_ENCRYPT_PASSWORD=... rustmailer/bichon
+#
+# Everything below is that command translated. Every setting also exists as a
+# BICHON_* variable (crates/core/src/settings/cli.rs upstream); the ones not set
+# here keep upstream's defaults.
+
+global:
+  # Bichon never talks to the Kubernetes API.
+  createDefaultServiceAccount: false
+
+defaultPodOptions:
+  # The volume is local-path (node-local), so pod and volume have to agree on a
+  # node for good, from the first deploy. The control plane is the node that is
+  # always there; the rishra worker is not (see auth2api).
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: "true"
+  # Already app-template's default, and load-bearing here: the Service is named
+  # `bichon`, so service links would inject BICHON_PORT, BICHON_SERVICE_HOST and
+  # friends into the namespace Bichon reads its settings from.
+  enableServiceLinks: false
+  securityContext:
+    # The image declares no USER. Not upstream's 1000:1000: on the control
+    # plane uid 1000 is a real account (the Hestia panel's), which would then
+    # own every file of the archive on the host. 65532 is what nightwatch and
+    # cloudflared use.
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+
+controllers:
+  bichon:
+    forceRename: bichon
+    type: deployment
+    replicas: 1
+    # Load-bearing: two servers on one data root corrupt it (upstream's systemd
+    # unit says the same). Recreate stops the old pod before the new one starts.
+    strategy: Recreate
+    containers:
+      main:
+        image:
+          repository: docker.io/rustmailer/bichon
+          # Pinned by tag AND digest; an upgrade is a deliberate bump of both.
+          # Read the release notes first: a storage-format change needs an
+          # offline `bichon-admin` migration, and until it runs the server
+          # idles in maintenance mode (readiness 503, so nightwatch alerts).
+          tag: "2.4.6@sha256:42dd25a48a43ab3aef4c74ba0f4bb452cabdd03b19e89774ddcc2b655deed17a"
+          pullPolicy: IfNotPresent
+        env:
+          BICHON_ROOT_DIR: /data
+          # The key that encrypts the IMAP passwords, OAuth tokens and S3 keys
+          # Bichon stores (not the mail, which it keeps unencrypted). A file
+          # rather than BICHON_ENCRYPT_PASSWORD, whose compiled-in default is a
+          # well-known string; the file wins when both are set. Bichon reads it
+          # only when it first needs it, so the mount below names the key: a
+          # Secret without it stops the pod at mount time instead. Losing the
+          # key loses the stored credentials, not the archive.
+          BICHON_ENCRYPT_PASSWORD_FILE: /secrets/encrypt-password
+          # Requests from this origin count as same-origin (CORS stays shut to
+          # every other), and an https URL turns HSTS on.
+          BICHON_PUBLIC_URL: https://mailarchives.taptappers.club
+          BICHON_ANSI_LOGS: "false"
+        ports:
+          - name: http
+            containerPort: 15630
+            protocol: TCP
+        # Exec probes, with the curl the image ships for its own healthcheck:
+        # in this cluster the NetworkPolicy filters the kubelet's HTTP probes
+        # too (see cloudflared). /healthz answers whenever the process does;
+        # /api/status answers 503 while the server sits in maintenance mode.
+        probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              exec:
+                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/healthz"]
+              periodSeconds: 10
+              timeoutSeconds: 8
+              # Opening a large archive (index, blob store, WAL replay) can take
+              # minutes; the probes below start only after this passes.
+              failureThreshold: 60
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              exec:
+                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/healthz"]
+              periodSeconds: 60
+              timeoutSeconds: 8
+              failureThreshold: 5
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              exec:
+                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/api/status"]
+              periodSeconds: 30
+              timeoutSeconds: 8
+              failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          # Bichon writes only under BICHON_ROOT_DIR, scratch space included.
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        resources:
+          requests:
+            # Exec probes run inside this cgroup, so its CPU weight is theirs:
+            # at 50m it would be ~2 against agentfest's ~39, the starvation
+            # towerofhn hit (probes timing out at high steal). 100m is ~4.
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            # One core. An import or a reindex runs four Tantivy writer threads
+            # flat out, and this node's hypervisor throttles sustained
+            # multi-core load for the whole VM (k3s and etcd included). Capped,
+            # a big import takes longer and the node stays responsive.
+            cpu: "1"
+            # Idles near 50 MiB. Sync buffers up to 1,000 fetched messages
+            # before it writes, and keeps the memory it grew to
+            # (rustmailer/bichon#167); big MBOX imports peaked at 1-1.5 GiB
+            # (#233).
+            memory: 2Gi
+
+persistence:
+  # The whole archive: search indexes, blob store, metadata WAL, scratch space.
+  # local-path does not enforce the size: it states the expected ceiling, and
+  # the control plane's disk is the real limit (nightwatch forecasts it).
+  data:
+    forceRename: bichon-data
+    type: persistentVolumeClaim
+    accessMode: ReadWriteOnce
+    size: 50Gi
+    storageClass: local-path
+    globalMounts:
+      - path: /data
+  # bichon-credentials, from Bitwarden via ansible/playbook.yml. Group-readable,
+  # so the pod's user can read it (fsGroup). The key is named, so a Secret that
+  # lacks it fails the mount rather than starting Bichon without its key.
+  secrets:
+    type: secret
+    name: bichon-credentials
+    defaultMode: 0440
+    items:
+      - key: encrypt-password
+        path: encrypt-password
+    globalMounts:
+      - path: /secrets
+        readOnly: true
+
+service:
+  bichon:
+    forceRename: bichon
+    controller: bichon
+    primary: true
+    type: ClusterIP
+    ports:
+      http:
+        port: 15630
+        protocol: TCP
+        primary: true
