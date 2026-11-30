@@ -269,7 +269,7 @@ checks:
     fail_below: 1
     fail_reason: Zepp rejected the apptoken (renew it from the browser)
 
-  # ---- Doors: Traefik's tailnet door and tinyauth's forward-auth -------------
+  # ---- Doors: the tailnet door, forward-auth and the Cloudflare tunnel -------
   # A pod reaches the tailnet door by its public name (kube-proxy matches the
   # externalIP), so this walks the same Traefik router a laptop does.
   - id: door-tailnet
@@ -287,6 +287,28 @@ checks:
     every: 5m
     for: 10m
     http: {url: "https://synt.taptappers.club/", expect_status: [401]}
+
+  # The public door: Tower of HN's Cloudflare tunnel (apps/cloudflared, two
+  # connectors). It dials out and has no Service, so it is read from the API:
+  # a connector is ready only while it holds a connection to Cloudflare's edge
+  # (its probe asks cloudflared's /ready). One connector still serves the site.
+  - id: door-cloudflare
+    name: Cloudflare door (Tower of HN tunnel)
+    group: doors
+    every: 1m
+    for: 10m
+    unit: ""
+    absent: fail
+    display: {template: "{v} connected", link: 'https://towerofhn.taptappers.club/'}
+    json:
+      url: https://kubernetes.default.svc/apis/apps/v1/namespaces/apps/deployments/cloudflared
+      bearer_file: /secrets/kube/token
+      ca_file: /secrets/kube/ca.crt
+      value: $.status.readyReplicas
+    warn_below: 2
+    fail_below: 1
+    warn_reason: one connector is down; the other carries the site alone
+    fail_reason: no tunnel to Cloudflare, so Tower of HN is off the public internet
 
   # ---- Apps: each Service answers -------------------------------------------
   - {id: app-audiobookshelf, name: Audiobookshelf, group: apps, every: 1m, for: 3m, warn_above: 3s,
