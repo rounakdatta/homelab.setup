@@ -47,3 +47,29 @@ patches:
           metadata:
             annotations:
               backup.velero.io/backup-volumes-excludes: "meilisearch-data"
+
+  # Ask: synt has Claude answer questions from the archive, citing what it
+  # read. It reaches Claude through auth2api in-cluster (no TLS, no ingress,
+  # its own rate-limit bucket), with auth2api's own key, already a Secret
+  # here (as telly does). Nothing is sent until someone asks.
+  - target:
+      kind: Deployment
+      name: synt
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: synt
+      spec:
+        template:
+          spec:
+            containers:
+              - name: synt
+                env:
+                  - name: SYNT_AI_URL
+                    value: http://auth2api.apps.svc.cluster.local:8317
+                  - name: SYNT_AI_KEY
+                    valueFrom:
+                      secretKeyRef:
+                        name: auth2api-credentials
+                        key: api-key
