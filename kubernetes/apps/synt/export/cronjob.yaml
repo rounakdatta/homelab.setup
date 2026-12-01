@@ -77,6 +77,9 @@ spec:
                 # 128Mi and synt parses inside its own limits, while the node
                 # often sits at 15-25% available with agentfest's sessions open.
                 - --min-mem-pct=10
+                # Subagents' transcripts too: synt archives each as a
+                # conversation of its own (rounakdatta/synt#2).
+                - --subagents
               env:
                 # Log times in IST (POSIX form: musl has no zoneinfo here).
                 - name: TZ
