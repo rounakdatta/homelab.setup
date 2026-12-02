@@ -1,0 +1,41 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: apps
+
+# Paseo Hub (github.com/getpaseo/hub, Apache-2.0) at paseo-hub.taptappers.club,
+# tailnet-only (ingress.yaml): automation over the Paseo daemons. A Slack
+# mention (or a schedule, a webhook, GitHub...) starts an agent on a daemon that
+# granted the Hub `hub.execute` (agentfest), and the reply goes back to the
+# thread. The daemon dials the Hub, never the other way round, so agentfest
+# keeps no inbound path, and Slack runs over Socket Mode, a connection the Hub
+# opens out: nothing here is public.
+#
+# One Node process with its database embedded (PGlite, Postgres compiled to
+# WASM, under /data): no Postgres beside it. The shared one is in Singapore,
+# ~200 ms from the Paris worker this runs on (Rounak, 2 Dec), which has the
+# memory: measured, it idles near 0.6 GiB and ~4% of a core, and peaks at
+# ~1.3 GiB while it migrates on first start.
+#
+# Everything the Hub knows lives in that database: the owner account, the Slack
+# tokens, agentfest's enrollment, triggers and run history. Velero copies /data
+# nightly while the Hub runs, so a write landing mid-copy can leave that night's
+# copy torn; it is small and rebuildable, and 90 nights sit behind it.
+#
+# No chart of its own, so app-template, as bichon. Bumping the Hub is the image
+# tag AND digest in values.yaml. Read upstream's CHANGELOG first: 0.12.0 asks
+# for daemons on Paseo 0.17.5, yet agentfest's 0.16.1 passed against it on
+# 2 Dec (enrollment, a Claude run with finish_execution, thread continuation).
+helmCharts:
+  - name: app-template
+    # OCI, not the retired bjw-s GitHub Pages repo (see auth2api).
+    repo: oci://ghcr.io/bjw-s-labs/helm
+    version: 5.1.0
+    releaseName: paseo-hub
+    namespace: apps
+    valuesFile: values.yaml
+
+resources:
+  - ingress.yaml
+  - networkpolicy.yaml

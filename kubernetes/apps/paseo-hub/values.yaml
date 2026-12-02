@@ -1,0 +1,160 @@
+# Values for bjw-s app-template 5.1.0 (oci://ghcr.io/bjw-s-labs/helm).
+#
+# Paseo Hub ships an image and a Compose file, not a chart. Upstream's
+# smallest deployment is
+#
+#   PASEO_HUB_APP_URL=https://hub.example.com npx @getpaseo/hub
+#
+# with the embedded database in PASEO_HUB_DATA_DIR; this is that, translated.
+# The first owner is claimed in the browser right after the first deploy, so
+# there is no bootstrap password to keep (the claim is atomic and closes setup).
+
+global:
+  # The Hub never talks to the Kubernetes API.
+  createDefaultServiceAccount: false
+
+defaultPodOptions:
+  # The Paris worker (Rounak, 2 Dec). The volume is local-path, so pod and
+  # volume stay on this node for good from the first deploy.
+  nodeSelector:
+    homelab.setup/city: paris
+  # Already app-template's default, and load-bearing: the Service is named
+  # paseo-hub, so service links would inject PASEO_HUB_PORT,
+  # PASEO_HUB_SERVICE_HOST and friends into the namespace the Hub reads its
+  # settings from.
+  enableServiceLinks: false
+  securityContext:
+    # The image declares no USER (node:22-slim runs as root). 65532 is what
+    # bichon, nightwatch and cloudflared use.
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    fsGroupChangePolicy: OnRootMismatch
+    seccompProfile:
+      type: RuntimeDefault
+
+controllers:
+  paseo-hub:
+    forceRename: paseo-hub
+    type: deployment
+    replicas: 1
+    # Load-bearing: one Hub per data directory (an OS file lock refuses a
+    # second), and Slack's Socket Mode wants exactly one process. Recreate
+    # stops the old pod before the new one starts.
+    strategy: Recreate
+    pod:
+      annotations:
+        # Scratch space; the data volume is what Velero keeps.
+        backup.velero.io/backup-volumes-excludes: tmp
+    containers:
+      main:
+        image:
+          repository: ghcr.io/getpaseo/hub
+          # Pinned by tag AND digest (the multi-arch index); an upgrade is a
+          # deliberate bump of both.
+          tag: "0.12.0@sha256:b84afa7436f1c43ea2eeba748563138f51af292a9165a814b34ea871d735cd09"
+          pullPolicy: IfNotPresent
+        # The image's CMD is `npm start`, which only runs this. Calling node
+        # directly drops a resident npm process and hands SIGTERM to the Hub
+        # itself, which shuts down in under a second.
+        command: ["node", "dist/index.js"]
+        env:
+          NODE_ENV: production
+          PORT: "3000"
+          # Its own address: dashboard links, Open in Paseo links in Slack
+          # replies, and the WebSocket URL handed to a daemon at enrollment
+          # (which a daemon accepts only on the origin it enrolled with).
+          PASEO_HUB_APP_URL: https://paseo-hub.taptappers.club
+          PASEO_HUB_DATA_DIR: /data
+          # Upstream's defaults, stated: no sign-up without an invitation, and
+          # no second organization.
+          PASEO_REGISTRATION_MODE: invite_only
+          PASEO_ORGANIZATION_CREATION: disabled
+          # The root filesystem is read-only; anything that wants a home gets /tmp.
+          HOME: /tmp
+        ports:
+          - name: http
+            containerPort: 3000
+            protocol: TCP
+        # Exec probes: in this cluster the NetworkPolicy filters the kubelet's
+        # HTTP probes too (see cloudflared). The image has no curl, and node
+        # costs ~50 ms of CPU per probe, so bash asks /health over /dev/tcp.
+        probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              exec: &health
+                command:
+                  - bash
+                  - -c
+                  - exec 3<>/dev/tcp/127.0.0.1/3000 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && read -r -t 5 status <&3 && [[ $status == "HTTP/1.1 200"* ]]
+              periodSeconds: 10
+              timeoutSeconds: 8
+              # First start runs the migrations (~30 s measured); five minutes
+              # covers a slow node.
+              failureThreshold: 30
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              exec: *health
+              periodSeconds: 60
+              timeoutSeconds: 8
+              failureThreshold: 5
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              exec: *health
+              periodSeconds: 30
+              timeoutSeconds: 8
+              failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        resources:
+          requests:
+            # Idles near 45m. The voice runner can keep all four of Paris's
+            # cores busy for hours; 100m keeps the Hub (and its exec probes)
+            # a real share of them.
+            cpu: 100m
+            # Idles at 550-620 MiB, almost all of it the embedded database.
+            memory: 640Mi
+          limits:
+            cpu: "1"
+            # Peaks at ~1.3 GiB on a first start (migrations), ~1.1 GiB on a
+            # restart.
+            memory: 1536Mi
+
+persistence:
+  # The embedded database and the secret it generated. local-path does not
+  # enforce the size: it states the expected ceiling (a fresh Hub is ~45 MB).
+  data:
+    forceRename: paseo-hub-data
+    type: persistentVolumeClaim
+    accessMode: ReadWriteOnce
+    size: 2Gi
+    storageClass: local-path
+    globalMounts:
+      - path: /data
+  tmp:
+    type: emptyDir
+    globalMounts:
+      - path: /tmp
+
+service:
+  paseo-hub:
+    forceRename: paseo-hub
+    controller: paseo-hub
+    primary: true
+    type: ClusterIP
+    ports:
+      http:
+        port: 3000
+        protocol: TCP
+        primary: true
