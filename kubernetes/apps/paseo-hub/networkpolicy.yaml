@@ -1,0 +1,73 @@
+---
+# Who may talk to the Hub, and whom it may talk to. It holds the Slack app's
+# tokens and can start agents on agentfest, so it must not become a way into
+# the rest of the cluster, the home network or the tailnet.
+#
+# In:  Traefik (kube-system) and nightwatch's prober, to the HTTP port.
+#      agentfest's daemon arrives through Traefik: it dials the public name,
+#      which is the tailnet door. The probes are exec probes (values.yaml), so
+#      they need no rule.
+# Out: DNS, and HTTPS on the public internet only (Slack's Socket Mode and Web
+#      API), with every private, carrier-grade-NAT (tailnet), link-local and
+#      loopback range excluded.
+#
+# k3s enforces NetworkPolicy by default (kube-router), as bichon and telly
+# rely on.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: paseo-hub-netpol
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: paseo-hub
+      app.kubernetes.io/controller: paseo-hub
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nightwatch-prober
+      ports:
+        - protocol: TCP
+          port: 3000
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443

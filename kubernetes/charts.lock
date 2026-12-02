@@ -59,6 +59,11 @@ charts:
     version: 9.0.6
     repo: https://nextcloud.github.io/helm/
     sha256: 5bc7a911a298229f205e8eaf23c6943d5527a5b1db4d54d6699b1027f03ead42
+  - path: kubernetes/apps/paseo-hub/charts/app-template-5.1.0
+    chart: app-template
+    version: 5.1.0
+    repo: oci://ghcr.io/bjw-s-labs/helm
+    sha256: 620439b6817242f77862c034f5b4978388815f57df18cc85b667de268ae2473a
   - path: kubernetes/apps/synt/charts/synt-0.2.1
     chart: synt
     version: 0.2.1

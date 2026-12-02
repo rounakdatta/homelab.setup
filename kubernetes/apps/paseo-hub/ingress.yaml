@@ -1,0 +1,38 @@
+---
+# paseo-hub.taptappers.club: tailnet-only. Off the tailnet the name points at an
+# unroutable address.
+#
+# No tinyauth: the Hub has its own sign-in (invite-only, one organization), and
+# most of what comes through this door is machines with Bearer tokens that a
+# login redirect would break: agentfest's daemon (enrollment, then a long-lived
+# WebSocket), and each agent's Hub MCP calls (reply, finish_execution). Slack
+# never comes in: Socket Mode is a connection the Hub opens out.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: paseo-hub
+  namespace: apps
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: tailnet
+    nightwatch/name: Paseo Hub
+    nightwatch/path: /health
+    nightwatch/expect: "200"
+    nightwatch/repo: getpaseo/hub
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - paseo-hub.taptappers.club
+      secretName: paseo-hub-tls-secret
+  rules:
+    - host: paseo-hub.taptappers.club
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: paseo-hub
+                port:
+                  number: 3000
