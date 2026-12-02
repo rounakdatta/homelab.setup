@@ -48,15 +48,18 @@ controllers:
         # Scratch space; the data volume is what Velero keeps.
         backup.velero.io/backup-volumes-excludes: tmp
     initContainers:
-      # No "Open in Paseo" link on anything the Hub posts (Rounak, 2 Dec: the
-      # replies land in a workplace Slack, and the link names this Hub). 0.12.0
-      # has no switch for it: every reply gets one whenever the Hub's own
-      # address is https. So this copies the server bundle with its one link
-      # builder, executionLinkUrl, answering "no link"; both callers (the reply
-      # footer, the link offered to agents) already handle that. If an upgrade
-      # changes the guard line, this exits and the pod stays in Init: the link
-      # never comes back unnoticed.
-      strip-link:
+      # Nothing the Hub posts may name it (Rounak, 2 Dec: SREBoy's replies land
+      # in a workplace Slack). 0.12.0 has no switch for either leak, so this
+      # copies the server bundle with two exact edits:
+      # - executionLinkUrl answers "no link", so no reply gets an "Open in Paseo"
+      #   footer and agents are offered no link (both callers handle that);
+      # - the failure notice the Hub itself posts in the thread drops "Paseo
+      #   agent failed: <reason>" for a fixed sentence: the reason can carry
+      #   internal detail. Activity in the Hub still shows it.
+      # Each edit must match exactly as often as listed; on an upgrade that
+      # moves either, this exits and the pod stays in Init, so nothing comes
+      # back unnoticed.
+      hide-hub:
         image: &image
           repository: ghcr.io/getpaseo/hub
           # Pinned by tag AND digest (the multi-arch index); an upgrade is a
@@ -68,13 +71,21 @@ controllers:
           - -e
           - |
             const fs = require("node:fs");
-            const guard = "if (!publicBaseUrl || !execution.daemonId || !execution.daemonAgentId?.trim()) return void 0;";
-            const bundle = fs.readFileSync("/app/.output/server/start-server.js", "utf8");
-            if (bundle.split(guard).length !== 2) {
-              console.error("executionLinkUrl changed upstream: redo the Open in Paseo patch");
-              process.exit(1);
+            let bundle = fs.readFileSync("/app/.output/server/start-server.js", "utf8");
+            // [upstream's text, what we serve instead, times upstream has it]
+            const edits = [
+              ["if (!publicBaseUrl || !execution.daemonId || !execution.daemonAgentId?.trim()) return void 0;", "return void 0;", 1],
+              ["`Paseo agent failed: ${reason}`", "`Sorry, this run failed before it could finish.`", 2],
+            ];
+            for (const [from, to, times] of edits) {
+              const found = bundle.split(from).length - 1;
+              if (found !== times) {
+                console.error(`expected ${times} of ${from}, found ${found}: redo this edit for the new Hub`);
+                process.exit(1);
+              }
+              bundle = bundle.split(from).join(to);
             }
-            fs.writeFileSync("/patched/start-server.js", bundle.replace(guard, "return void 0;"));
+            fs.writeFileSync("/patched/start-server.js", bundle);
         securityContext: &containerSecurity
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
@@ -176,13 +187,13 @@ persistence:
     type: emptyDir
     globalMounts:
       - path: /tmp
-  # The server bundle strip-link wrote, laid over the image's own file. Per
-  # container: a global mount would hide the original from strip-link too.
+  # The server bundle hide-hub wrote, laid over the image's own file. Per
+  # container: a global mount would hide the original from hide-hub too.
   patched:
     type: emptyDir
     advancedMounts:
       paseo-hub:
-        strip-link:
+        hide-hub:
           - path: /patched
         main:
           - path: /app/.output/server/start-server.js
