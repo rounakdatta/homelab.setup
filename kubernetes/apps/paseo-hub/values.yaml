@@ -47,14 +47,49 @@ controllers:
       annotations:
         # Scratch space; the data volume is what Velero keeps.
         backup.velero.io/backup-volumes-excludes: tmp
-    containers:
-      main:
-        image:
+    initContainers:
+      # No "Open in Paseo" link on anything the Hub posts (Rounak, 2 Dec: the
+      # replies land in a workplace Slack, and the link names this Hub). 0.12.0
+      # has no switch for it: every reply gets one whenever the Hub's own
+      # address is https. So this copies the server bundle with its one link
+      # builder, executionLinkUrl, answering "no link"; both callers (the reply
+      # footer, the link offered to agents) already handle that. If an upgrade
+      # changes the guard line, this exits and the pod stays in Init: the link
+      # never comes back unnoticed.
+      strip-link:
+        image: &image
           repository: ghcr.io/getpaseo/hub
           # Pinned by tag AND digest (the multi-arch index); an upgrade is a
           # deliberate bump of both.
           tag: "0.12.0@sha256:b84afa7436f1c43ea2eeba748563138f51af292a9165a814b34ea871d735cd09"
           pullPolicy: IfNotPresent
+        command:
+          - node
+          - -e
+          - |
+            const fs = require("node:fs");
+            const guard = "if (!publicBaseUrl || !execution.daemonId || !execution.daemonAgentId?.trim()) return void 0;";
+            const bundle = fs.readFileSync("/app/.output/server/start-server.js", "utf8");
+            if (bundle.split(guard).length !== 2) {
+              console.error("executionLinkUrl changed upstream: redo the Open in Paseo patch");
+              process.exit(1);
+            }
+            fs.writeFileSync("/patched/start-server.js", bundle.replace(guard, "return void 0;"));
+        securityContext: &containerSecurity
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - ALL
+        resources:
+          requests:
+            cpu: 10m
+            memory: 64Mi
+          limits:
+            memory: 256Mi
+    containers:
+      main:
+        image: *image
         # The image's CMD is `npm start`, which only runs this. Calling node
         # directly drops a resident npm process and hands SIGTERM to the Hub
         # itself, which shuts down in under a second.
@@ -62,9 +97,9 @@ controllers:
         env:
           NODE_ENV: production
           PORT: "3000"
-          # Its own address: dashboard links, Open in Paseo links in Slack
-          # replies, and the WebSocket URL handed to a daemon at enrollment
-          # (which a daemon accepts only on the origin it enrolled with).
+          # Its own address: dashboard links, and the WebSocket URL handed to
+          # a daemon at enrollment (which a daemon accepts only on the origin
+          # it enrolled with).
           PASEO_HUB_APP_URL: https://paseo-hub.taptappers.club
           PASEO_HUB_DATA_DIR: /data
           # Upstream's defaults, stated: no sign-up without an invitation, and
@@ -111,12 +146,7 @@ controllers:
               periodSeconds: 30
               timeoutSeconds: 8
               failureThreshold: 3
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-              - ALL
+        securityContext: *containerSecurity
         resources:
           requests:
             # Idles near 45m. The voice runner can keep all four of Paris's
@@ -146,6 +176,18 @@ persistence:
     type: emptyDir
     globalMounts:
       - path: /tmp
+  # The server bundle strip-link wrote, laid over the image's own file. Per
+  # container: a global mount would hide the original from strip-link too.
+  patched:
+    type: emptyDir
+    advancedMounts:
+      paseo-hub:
+        strip-link:
+          - path: /patched
+        main:
+          - path: /app/.output/server/start-server.js
+            subPath: start-server.js
+            readOnly: true
 
 service:
   paseo-hub:
