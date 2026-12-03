@@ -77,6 +77,18 @@ controllers:
       # A finished run gets no white_check_mark: on a support request, a
       # tracker that watches reactions would mark the request resolved. eyes
       # and hourglass still show the run, and the reply says it is done.
+      #
+      # SREBoy hears replies in its own threads without a tag (Rounak, 3 Dec:
+      # the conversation should be smooth, and the bot should understand and
+      # reply wherever needed). With message.channels on:
+      # - a reply in a thread that already has an agent session (continuation
+      #   key ["slack", team, channel, thread]) comes in like a mention;
+      # - a reply in any other thread is dropped at intake, before the Hub
+      #   records it, and so is the message copy of a reply that tags @bot;
+      # - from_users and channels still decide who and where, and the agent
+      #   decides whether the message is for it;
+      # - such a run gets no eyes or hourglass, so people talking among
+      #   themselves in the thread see nothing unless SREBoy answers.
       patch-hub:
         image: &image
           repository: ghcr.io/getpaseo/hub
@@ -165,6 +177,83 @@ controllers:
               ],
               // No white_check_mark when a run finishes.
               ['await addReaction(options.client, context.target, "white_check_mark");', "", 1],
+              // Thread replies: a reply without a group tag comes in like a
+              // mention, under an id of its own. Not a reply that tags @bot:
+              // app_mention has that one.
+              [
+                '  const mention = SlackAppMentionSchema.safeParse(groupTag ? { ...envelope.event, type: "app_mention" } : envelope.event);',
+                lines(
+                  '  const threadReply = !groupTag && envelope.event?.type === "message" && [void 0, "thread_broadcast", "file_share"].includes(envelope.event.subtype) && typeof envelope.event.text === "string" && typeof envelope.event.thread_ts === "string" && envelope.event.thread_ts !== envelope.event.ts && !envelope.event.text.includes(`<@${envelope.authorizations?.[0]?.user_id}>`);',
+                  '  const mention = SlackAppMentionSchema.safeParse(groupTag || threadReply ? { ...envelope.event, type: "app_mention" } : envelope.event);',
+                ),
+                1,
+              ],
+              [
+                '    id: groupTag ? `message-${envelope.event_id}` : envelope.event_id,',
+                '    id: groupTag ? `message-${envelope.event_id}` : threadReply ? `reply-${envelope.event_id}` : envelope.event_id,',
+                1,
+              ],
+              // Thread replies: only where the thread has an agent session. The
+              // intake asks agent_sessions and drops the rest unrecorded; when
+              // it cannot ask, it drops too (a tag still works).
+              [
+                lines(
+                  '  const normalizedEvent = normalizeSlackEvent(callback.data);',
+                  '  if (normalizedEvent === void 0) return;',
+                ),
+                lines(
+                  '  const normalizedEvent = normalizeSlackEvent(callback.data);',
+                  '  if (normalizedEvent === void 0) return;',
+                  '  if (normalizedEvent.id.startsWith("reply-") && !(await options.isWatchedThread?.(normalizedEvent))) return;',
+                ),
+                1,
+              ],
+              // (once for the socket source, once for the webhook one)
+              ["accept: (input) => options.accept(input)", "accept: (input) => options.accept(input), isWatchedThread: options.isWatchedThread", 2],
+              [
+                lines(
+                  '    configuration: { provider: "slack", ...configuration },',
+                  '    accept,',
+                  '    ...slackSocketOptions(options)',
+                ),
+                lines(
+                  '    configuration: { provider: "slack", ...configuration },',
+                  '    accept,',
+                  '    isWatchedThread: async (event) => {',
+                  '      try {',
+                  '        const key = JSON.stringify(["slack", event.teamId, event.channelId, event.threadTs]);',
+                  '        return (await database.pool.query("select 1 from agent_sessions where continuation_key = $1 limit 1", [key])).rows.length > 0;',
+                  '      } catch {',
+                  '        return false;',
+                  '      }',
+                  '    },',
+                  '    ...slackSocketOptions(options)',
+                ),
+                1,
+              ],
+              // Thread replies: no tag needed, and a stray copy of an @bot
+              // reply still goes.
+              [
+                '  if (event2.id.startsWith("message-") && event2.content.includes(`<@${botUserId}>`)) return [];',
+                '  if ((event2.id.startsWith("message-") || event2.id.startsWith("reply-")) && event2.content.includes(`<@${botUserId}>`)) return [];',
+                1,
+              ],
+              [
+                '  if (filters === void 0 || !event2.content.includes(`<@${botUserId}>`) && (groupTag === void 0 || !hasSlackGroupTag(event2.content, groupTag))) return false;',
+                '  if (filters === void 0 || !event2.id.startsWith("reply-") && !event2.content.includes(`<@${botUserId}>`) && (groupTag === void 0 || !hasSlackGroupTag(event2.content, groupTag))) return false;',
+                1,
+              ],
+              // Thread replies: no eyes or hourglass on their runs.
+              [
+                '      if (slackReactionPhase(reactionState) !== void 0) return reactionState;',
+                '      if (slackReactionPhase(reactionState) !== void 0 || String(context.event?.slack?.event_id).startsWith("reply-")) return reactionState;',
+                1,
+              ],
+              [
+                '      if (slackReactionPhase(reactionState) === "started") return reactionState;',
+                '      if (slackReactionPhase(reactionState) === "started" || String(context.event?.slack?.event_id).startsWith("reply-")) return reactionState;',
+                1,
+              ],
             ];
             for (const [from, to, times] of edits) {
               const found = bundle.split(from).length - 1;
