@@ -66,9 +66,12 @@ controllers:
       # group's tag ("<!subteam^S...") stands in for membership. It needs the
       # app's message.channels event:
       # - a channel message that tags a user group comes in like a mention;
-      # - a group trigger fires on its tag or on @bot, anywhere in the message,
-      #   and only when no plain @bot trigger took the message, so one message
-      #   starts one run. from_users and channels still decide who and where;
+      # - a group trigger fires on its tag or on @bot, anywhere in the message;
+      #   from_users and channels still decide who and where;
+      # - "!U..." in from_users turns that user away. Every trigger file is a
+      #   configuration of its own, matched without seeing the others, so two
+      #   triggers that both take @bot must split the users between them, or
+      #   one message starts two runs;
       # - the message copy of an @bot message is dropped: app_mention has it.
       #
       # A finished run gets no white_check_mark: on a support request, a
@@ -113,27 +116,28 @@ controllers:
                 lines('    type: "mention",', '    id: groupTag ? `message-${envelope.event_id}` : envelope.event_id,'),
                 1,
               ],
-              // Group tags: plain @bot triggers first, group triggers only when
-              // none of them matched; the message copy of an @bot message goes.
+              // Group tags: the message copy of an @bot message goes.
               [
                 lines(
                   'function matchSlackTriggers(config, event2, botUserId, connectionId) {',
                   '  if (event2.author.id === botUserId) return [];',
-                  '  return config.triggers.flatMap((trigger) => {',
-                  '    return trigger.on === "slack.mention" && matchesFilters(event2, trigger.filters, botUserId, connectionId) ? [{ event: event2, trigger }] : [];',
-                  '  });',
-                  '}',
                 ),
                 lines(
                   'function matchSlackTriggers(config, event2, botUserId, connectionId) {',
                   '  if (event2.author.id === botUserId) return [];',
                   '  if (event2.id.startsWith("message-") && event2.content.includes(`<@${botUserId}>`)) return [];',
-                  '  const matching = (groups) => config.triggers.flatMap((trigger) => {',
-                  '    return trigger.on === "slack.mention" && (readSlackGroupTag(trigger.filters) !== void 0) === groups && matchesFilters(event2, trigger.filters, botUserId, connectionId) ? [{ event: event2, trigger }] : [];',
-                  '  });',
-                  '  const direct = matching(false);',
-                  '  return direct.length > 0 ? direct : matching(true);',
-                  '}',
+                ),
+                1,
+              ],
+              // Group tags: a group trigger wants its tag or @bot anywhere,
+              // where a plain one wants @bot followed by its pattern; and
+              // "!U..." in from_users turns that user away.
+              [
+                lines(
+                  'function matchesFilters(event2, filters, botUserId, connectionId) {',
+                  '  if (filters === void 0 || !event2.content.includes(`<@${botUserId}>`)) return false;',
+                ),
+                lines(
                   'function readSlackGroupTag(filters) {',
                   '  const pattern = filters === void 0 ? void 0 : readString(filters, "pattern") ?? readString(filters, "contains");',
                   '  return pattern?.startsWith("<!subteam^") ? pattern.replace(/>$/u, "") : void 0;',
@@ -141,20 +145,10 @@ controllers:
                   'function hasSlackGroupTag(content, groupTag) {',
                   '  return content.includes(`${groupTag}>`) || content.includes(`${groupTag}|`);',
                   '}',
-                ),
-                1,
-              ],
-              // Group tags: a group trigger wants its tag or @bot anywhere,
-              // where a plain one wants @bot followed by its pattern.
-              [
-                lines(
-                  'function matchesFilters(event2, filters, botUserId, connectionId) {',
-                  '  if (filters === void 0 || !event2.content.includes(`<@${botUserId}>`)) return false;',
-                ),
-                lines(
                   'function matchesFilters(event2, filters, botUserId, connectionId) {',
                   '  const groupTag = readSlackGroupTag(filters);',
                   '  if (filters === void 0 || !event2.content.includes(`<@${botUserId}>`) && (groupTag === void 0 || !hasSlackGroupTag(event2.content, groupTag))) return false;',
+                  '  if (filters.from_users?.includes(`!${event2.author.id}`)) return false;',
                 ),
                 1,
               ],
