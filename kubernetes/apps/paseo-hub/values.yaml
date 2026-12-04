@@ -89,6 +89,21 @@ controllers:
       #   decides whether the message is for it;
       # - such a run gets no eyes or hourglass, so people talking among
       #   themselves in the thread see nothing unless SREBoy answers.
+      #
+      # SREBoy notices a second group's tag without answering every one
+      # (Rounak, 4 Dec: the team's whole-team handle gets debug and review
+      # asks, but also out-of-office notes and the like, which it must leave
+      # alone). A group trigger written with `contains` instead of `pattern`
+      # only watches:
+      # - it starts on a channel message that tags its group, never on @bot
+      #   or a thread reply, so it can't take what the other trigger files
+      #   answer;
+      # - its runs are quiet: no eyes, hourglass or x, and no failure notice
+      #   in the thread. The agent decides whether to answer at all, so a
+      #   message it leaves alone shows nothing.
+      # And Slack now honours `exclude_contains`: a message holding that text
+      # never starts the trigger (the watcher steps aside for a group another
+      # trigger answers).
       patch-hub:
         image: &image
           repository: ghcr.io/getpaseo/hub
@@ -252,6 +267,73 @@ controllers:
               [
                 '      if (slackReactionPhase(reactionState) === "started") return reactionState;',
                 '      if (slackReactionPhase(reactionState) === "started" || String(context.event?.slack?.event_id).startsWith("reply-")) return reactionState;',
+                1,
+              ],
+              // Watch triggers: a group tag under `contains` (not `pattern`)
+              // only watches, and its runs are quiet.
+              [
+                lines(
+                  'function hasSlackGroupTag(content, groupTag) {',
+                  '  return content.includes(`${groupTag}>`) || content.includes(`${groupTag}|`);',
+                  '}',
+                ),
+                lines(
+                  'function hasSlackGroupTag(content, groupTag) {',
+                  '  return content.includes(`${groupTag}>`) || content.includes(`${groupTag}|`);',
+                  '}',
+                  'function isSlackWatch(filters) {',
+                  '  return filters !== void 0 && readString(filters, "pattern") === void 0 && readSlackGroupTag(filters) !== void 0;',
+                  '}',
+                  'function withSlackQuiet(mergeData, quiet) {',
+                  '  return quiet ? { ...mergeData, slack: { ...mergeData.slack, quiet: true } } : mergeData;',
+                  '}',
+                ),
+                1,
+              ],
+              // Watch triggers start on their own tag in a channel message
+              // only; and `exclude_contains` turns a message away.
+              [
+                '  if (filters.from_users?.includes(`!${event2.author.id}`)) return false;',
+                lines(
+                  '  if (filters.from_users?.includes(`!${event2.author.id}`)) return false;',
+                  '  if (isSlackWatch(filters) && (!event2.id.startsWith("message-") || !hasSlackGroupTag(event2.content, groupTag))) return false;',
+                  '  const excluded = readString(filters, "exclude_contains");',
+                  '  if (excluded !== void 0 && event2.content.includes(excluded)) return false;',
+                ),
+                1,
+              ],
+              // Watch triggers: the run remembers it is quiet.
+              [
+                '          event: buildSlackMergeData(rawEvent, botUserId, trigger.connectionId)',
+                '          event: withSlackQuiet(buildSlackMergeData(rawEvent, botUserId, trigger.connectionId), isSlackWatch(match.trigger.filters))',
+                1,
+              ],
+              // Quiet runs: no eyes or hourglass,
+              [
+                '      if (slackReactionPhase(reactionState) !== void 0 || String(context.event?.slack?.event_id).startsWith("reply-")) return reactionState;',
+                '      if (slackReactionPhase(reactionState) !== void 0 || String(context.event?.slack?.event_id).startsWith("reply-") || context.event?.slack?.quiet === true) return reactionState;',
+                1,
+              ],
+              [
+                '      if (slackReactionPhase(reactionState) === "started" || String(context.event?.slack?.event_id).startsWith("reply-")) return reactionState;',
+                '      if (slackReactionPhase(reactionState) === "started" || String(context.event?.slack?.event_id).startsWith("reply-") || context.event?.slack?.quiet === true) return reactionState;',
+                1,
+              ],
+              // and no x or failure notice in the thread when one fails.
+              [
+                '    async onAgentExecutionFailed(context, _output, reason, reactionState) {',
+                lines(
+                  '    async onAgentExecutionFailed(context, _output, reason, reactionState) {',
+                  '      if (context.event?.slack?.quiet === true) return null;',
+                ),
+                1,
+              ],
+              [
+                '    async onMachineTerminated(context, reason, reactionState) {',
+                lines(
+                  '    async onMachineTerminated(context, reason, reactionState) {',
+                  '      if (context.event?.slack?.quiet === true) return null;',
+                ),
                 1,
               ],
             ];
