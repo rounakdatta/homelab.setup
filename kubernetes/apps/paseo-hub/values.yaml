@@ -320,6 +320,15 @@ controllers:
                 '      if (slackReactionPhase(reactionState) === "started" || String(context.event?.slack?.event_id).startsWith("reply-") || context.event?.slack?.quiet === true) return reactionState;',
                 1,
               ],
+              // nothing to take off when one finishes,
+              [
+                '    async onAgentExecutionCompleted(context, _outputContext, _result, reactionState) {',
+                lines(
+                  '    async onAgentExecutionCompleted(context, _outputContext, _result, reactionState) {',
+                  '      if (context.event?.slack?.quiet === true) return null;',
+                ),
+                1,
+              ],
               // and no x or failure notice in the thread when one fails.
               [
                 '    async onAgentExecutionFailed(context, _output, reason, reactionState) {',
