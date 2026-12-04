@@ -103,7 +103,8 @@ controllers:
       #   message it leaves alone shows nothing.
       # And Slack now honours `exclude_contains`: a message holding that text
       # never starts the trigger (the watcher steps aside for a group another
-      # trigger answers).
+      # trigger answers). Upstream, `contains` means what `pattern` does: take
+      # a watcher trigger down before dropping these edits.
       patch-hub:
         image: &image
           repository: ghcr.io/getpaseo/hub
