@@ -411,6 +411,15 @@ nextcloud:
       occ app:enable htmlviewer &&
         occ config:app:set htmlviewer allowJs --value=true --type=boolean >/dev/null ||
         echo "htmlviewer: not set up this time; the next start tries again"
+      # Its frame is see-through, so a page that sets no background of its own
+      # (many plain reports) shows black text on the viewer's black backdrop:
+      # give it white, as a browser tab does. This CSS replaces anything typed into
+      # the Custom CSS setting; the cache buster follows it, so a change shows at once.
+      css='iframe.htmlviewer-iframe{background:#fff}'
+      occ app:enable theming_customcss &&
+        occ config:app:set theming_customcss customcss --value="$css" >/dev/null &&
+        occ config:app:set theming_customcss cachebuster --value="$(printf %s "$css" | md5sum | cut -c1-8)" >/dev/null ||
+        echo "theming_customcss: not set up this time; the next start tries again"
 
 # Chart's default 10s initialDelaySeconds is too short for nextcloud's
 # first-boot entrypoint (it rsyncs the install from /usr/src/nextcloud
