@@ -403,6 +403,15 @@ nextcloud:
       # Syncthing writes behind Nextcloud's back: look for changes on every access.
       occ files_external:option "$id" filesystem_check_changes 1 >/dev/null
 
+      # Html Viewer opens .html files (reports, artifacts) in the Files app. It
+      # comes from the app store into custom_apps on the main volume, so only the
+      # first start downloads it, and a start without the app store goes on
+      # without it. allowJs: a page's scripts run, in a sandboxed frame with no
+      # access to the Nextcloud session; it also lets eval run on Nextcloud's pages.
+      occ app:enable htmlviewer &&
+        occ config:app:set htmlviewer allowJs --value=true --type=boolean >/dev/null ||
+        echo "htmlviewer: not set up this time; the next start tries again"
+
 # Chart's default 10s initialDelaySeconds is too short for nextcloud's
 # first-boot entrypoint (it rsyncs the install from /usr/src/nextcloud
 # into the new main PVC's html/ subPath, which can take 30–60s on first
