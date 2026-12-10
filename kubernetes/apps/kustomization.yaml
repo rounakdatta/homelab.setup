@@ -31,3 +31,4 @@ resources:
   - cloudflared/
   - bichon/
   - paseo-hub/
+  - gramps-web/

@@ -1,0 +1,44 @@
+---
+# gramps.taptappers.club: tailnet-only, and behind tinyauth (Google SSO) as
+# well as Gramps Web's own login, as webtrees is. Off the tailnet the name
+# points at an unroutable address.
+#
+# tinyauth answers an unauthenticated API client with a 302 to Google, which the
+# Gramps desktop sync addon and the mobile clients do not follow: drop the
+# middlewares line if one of them is ever used.
+#
+# Big media ZIPs do not belong on this door (Traefik's entrypoints keep their
+# default 60 s read timeout). Import those in-cluster, through
+# gramps-web.apps.svc.cluster.local:5000.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gramps-web
+  namespace: apps
+  annotations:
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    traefik.ingress.kubernetes.io/router.entrypoints: tailnet
+    traefik.ingress.kubernetes.io/router.middlewares: tinyauth-tinyauth@kubernetescrd
+    # nightwatch asks the Service directly (no tinyauth in the way), for the
+    # route that answers without a token or a database.
+    nightwatch/name: Gramps Web
+    nightwatch/path: /ready
+    nightwatch/expect: "200"
+    nightwatch/repo: gramps-project/gramps-web
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - gramps.taptappers.club
+      secretName: gramps-tls-secret
+  rules:
+    - host: gramps.taptappers.club
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gramps-web
+                port:
+                  number: 5000

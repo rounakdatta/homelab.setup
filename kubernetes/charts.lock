@@ -44,6 +44,11 @@ charts:
     version: 7.8.0
     repo: https://blakeblackshear.github.io/blakeshome-charts
     sha256: 1db32d40b66caf05f74557bd3affa14bb857dddf0ff0f1b0069d6335b51aa9f1
+  - path: kubernetes/apps/gramps-web/charts/app-template-5.1.0
+    chart: app-template
+    version: 5.1.0
+    repo: oci://ghcr.io/bjw-s-labs/helm
+    sha256: 620439b6817242f77862c034f5b4978388815f57df18cc85b667de268ae2473a
   - path: kubernetes/apps/itineris/charts/itineris-0.26.0
     chart: itineris
     version: 0.26.0
