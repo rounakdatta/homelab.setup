@@ -67,9 +67,17 @@ controllers:
           # family (the worker container ignores it).
           GUNICORN_NUM_WORKERS: "2"
           TZ: Asia/Kolkata
-          # One tree, found by this name (and created empty if missing). Never
-          # rename it in the UI: the next start would make a new empty "Datta".
+          # One tree. Required, but only used to create the tree on the very
+          # first start, so set it to the tree's name (renaming the tree in the
+          # UI changes the name; it doesn't matter here).
           GRAMPSWEB_TREE: "Datta"
+          # The tree's directory under /root/.gramps/grampsdb, which wins over
+          # the name. Without it both containers look the tree up by name, and
+          # on the first start each made its own empty "Datta" in the same
+          # second (the twin b4f63c99-… is disabled and empty). Renaming needs
+          # it too. A fresh install leaves it out once, then pins the ID that
+          # GET /api/trees/- reports.
+          GRAMPSWEB_TREE_ID: "253e2768-196b-4d62-9aab-f3a80ccd847d"
           GRAMPSWEB_BASE_URL: https://gramps.taptappers.club
           # Accounts are made by the owner; nobody signs themselves up. The
           # first-run owner wizard is separate and unaffected.
