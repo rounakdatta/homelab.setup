@@ -74,9 +74,11 @@ controllers:
           # The tree's directory under /root/.gramps/grampsdb, which wins over
           # the name. Without it both containers look the tree up by name, and
           # on the first start each made its own empty "Datta" in the same
-          # second (the twin b4f63c99-… is disabled and empty). Renaming needs
-          # it too. A fresh install leaves it out once, then pins the ID that
-          # GET /api/trees/- reports.
+          # second (the twin, b4f63c99-…, is empty and renamed "Datta (empty
+          # duplicate from first start, unused)"; single-tree mode never opens
+          # it). Renaming needs the ID too. A restore brings this directory
+          # back with the volume; a brand-new install leaves the line out for
+          # its first start, then pins the ID that GET /api/trees/- reports.
           GRAMPSWEB_TREE_ID: "253e2768-196b-4d62-9aab-f3a80ccd847d"
           GRAMPSWEB_BASE_URL: https://gramps.taptappers.club
           # Accounts are made by the owner; nobody signs themselves up. The
