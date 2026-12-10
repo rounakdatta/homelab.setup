@@ -1,0 +1,35 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: apps
+
+# Gramps Web (github.com/gramps-project/gramps-web, AGPL-3.0): the family tree
+# at gramps.taptappers.club, tailnet-only (ingress.yaml), which replaces
+# webtrees. One image run twice (gunicorn, and a Celery worker) beside a Valkey,
+# as one pod, with SQLite for the tree and the users: no shared database, no
+# shared Redis.
+#
+# On the control plane, next to Traefik's tailnet door, not on the Paris worker
+# that has more memory: Gramps Web is a single-page app that chains small API
+# calls, so ~200 ms to Paris would be paid on every one of them.
+#
+# No chart of its own that runs Celery, so app-template, as bichon and
+# paseo-hub. Bumping Gramps Web is the image tag AND digest in values.yaml; read
+# the API release notes first (the user database is migrated on start).
+#
+# Backups: Velero's nightly file-system backup takes the `data` volume. Its
+# pre-backup hook (values.yaml) first copies both SQLite databases into
+# snapshot/ with SQLite's backup API, so that night has one consistent copy
+# even if a write tears the live files mid-copy: restore from snapshot/.
+helmCharts:
+  - name: app-template
+    # OCI, not the retired bjw-s GitHub Pages repo (see auth2api).
+    repo: oci://ghcr.io/bjw-s-labs/helm
+    version: 5.1.0
+    releaseName: gramps-web
+    namespace: apps
+    valuesFile: values.yaml
+
+resources:
+  - ingress.yaml

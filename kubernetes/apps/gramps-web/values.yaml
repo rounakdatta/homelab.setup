@@ -1,0 +1,223 @@
+# Values for bjw-s app-template 5.1.0 (oci://ghcr.io/bjw-s-labs/helm).
+#
+# Gramps Web ships one image and a Compose file, not a chart. Upstream's Compose
+# runs that image twice (gunicorn, and a Celery worker) beside a Valkey; this is
+# that, as ONE pod: the two share every volume, and the volumes are ReadWriteOnce.
+
+global:
+  # Gramps Web never talks to the Kubernetes API.
+  createDefaultServiceAccount: false
+
+defaultPodOptions:
+  # The volume is local-path (node-local), so pod and volume have to agree on a
+  # node for good, from the first deploy. The control plane is the node that is
+  # always there, and where Traefik's tailnet door is (see kustomization.yaml).
+  nodeSelector:
+    node-role.kubernetes.io/control-plane: "true"
+  enableServiceLinks: false
+  # The image runs as root (GRAMPSHOME=/root) and upstream supports nothing
+  # else, so no runAsUser here, unlike bichon.
+  securityContext:
+    seccompProfile:
+      type: RuntimeDefault
+
+controllers:
+  gramps-web:
+    forceRename: gramps-web
+    type: deployment
+    replicas: 1
+    # Load-bearing: SQLite files on a ReadWriteOnce volume; never two pods.
+    strategy: Recreate
+    pod:
+      annotations:
+        # Scratch and regenerable caches; the data volume is what Velero keeps.
+        backup.velero.io/backup-volumes-excludes: cache,tmp
+        # Right before Velero copies the volume, copy the tree and users
+        # databases into snapshot/ with SQLite's backup API: one consistent file
+        # each, whatever the app is writing. On error the backup still runs.
+        pre.hook.backup.velero.io/container: web
+        pre.hook.backup.velero.io/command: '["python3", "-c", "import glob, os, sqlite3\nos.makedirs(\"/app/snapshot\", exist_ok=True)\nfor src in glob.glob(\"/root/.gramps/grampsdb/*/sqlite.db\") + [\"/app/users/users.sqlite\"]:\n    name = \"users\" if src.startswith(\"/app/users/\") else src.split(\"/\")[-2]\n    dst = \"/app/snapshot/\" + name + \".sqlite\"\n    out = sqlite3.connect(dst + \".tmp\")\n    sqlite3.connect(src).backup(out)\n    out.close()\n    os.replace(dst + \".tmp\", dst)\n"]'
+        pre.hook.backup.velero.io/timeout: 2m
+        pre.hook.backup.velero.io/on-error: Continue
+    initContainers:
+      # Mounting a volume over /app/cache hides the empty directories the image
+      # created there; recreate them so the report and export paths exist.
+      init-dirs:
+        image: &image
+          repository: ghcr.io/gramps-project/grampsweb
+          # Pinned by tag AND digest (26.11.3 = Gramps 6.0, API 3.26.0; amd64 +
+          # arm64). An upgrade is a deliberate bump of both.
+          tag: "26.11.3@sha256:bf672745c0428ec37f398f51a89e07a0dabe4f2abc1038fd0952e358ae0228a3"
+          pullPolicy: IfNotPresent
+        command:
+          - sh
+          - -c
+          - mkdir -p /app/cache/reports /app/cache/export /app/cache/request_cache /app/cache/persistent_cache
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 64Mi
+    containers:
+      web:
+        image: *image
+        env: &env
+          # The image runs 8 gunicorn workers by default; 2 is plenty for a
+          # family (the worker container ignores it).
+          GUNICORN_NUM_WORKERS: "2"
+          TZ: Asia/Kolkata
+          # One tree. Required, but only used to create the tree on the very
+          # first start, so set it to the tree's name (renaming the tree in the
+          # UI changes the name; it doesn't matter here).
+          GRAMPSWEB_TREE: "Datta"
+          # The tree's directory under /root/.gramps/grampsdb, which wins over
+          # the name. Without it both containers look the tree up by name, and
+          # on the first start each made its own empty "Datta" in the same
+          # second (the twin, b4f63c99-…, is empty and renamed "Datta (empty
+          # duplicate from first start, unused)"; single-tree mode never opens
+          # it). Renaming needs the ID too. A restore brings this directory
+          # back with the volume; a brand-new install leaves the line out for
+          # its first start, then pins the ID that GET /api/trees/- reports.
+          GRAMPSWEB_TREE_ID: "253e2768-196b-4d62-9aab-f3a80ccd847d"
+          GRAMPSWEB_BASE_URL: https://gramps.taptappers.club
+          # Accounts are made by the owner; nobody signs themselves up. The
+          # first-run owner wizard is separate and unaffected.
+          GRAMPSWEB_REGISTRATION_DISABLED: "true"
+          GRAMPSWEB_DISABLE_TELEMETRY: "true"
+          # Behind Traefik: one proxy, so rate limits see each client.
+          GRAMPSWEB_PROXY_FIX_X_FOR: "1"
+          # The Valkey sidecar below, on the pod's loopback.
+          GRAMPSWEB_CELERY_CONFIG__broker_url: redis://127.0.0.1:6379/0
+          GRAMPSWEB_CELERY_CONFIG__result_backend: redis://127.0.0.1:6379/0
+          GRAMPSWEB_RATELIMIT_STORAGE_URI: redis://127.0.0.1:6379/1
+          # Signs every access token; the same value in both containers, so
+          # /app/secret need not be shared. Changing it signs everyone out.
+          GRAMPSWEB_SECRET_KEY:
+            valueFrom:
+              secretKeyRef:
+                name: gramps-web-credentials
+                key: secret-key
+        ports:
+          - name: http
+            containerPort: 5000
+            protocol: TCP
+        probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              tcpSocket:
+                port: 5000
+              periodSeconds: 10
+              failureThreshold: 60
+          liveness:
+            enabled: true
+            custom: true
+            spec:
+              tcpSocket:
+                port: 5000
+              periodSeconds: 30
+              timeoutSeconds: 5
+              failureThreshold: 6
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              # Answers without a token or a database (app.py upstream).
+              httpGet:
+                path: /ready
+                port: 5000
+              periodSeconds: 30
+              timeoutSeconds: 8
+              failureThreshold: 3
+        resources:
+          requests:
+            cpu: 100m
+            memory: 384Mi
+          limits:
+            cpu: "1"
+            memory: 1Gi
+      worker:
+        image: *image
+        # args, not command: the image's entrypoint (secret key, user database
+        # migration) still runs first.
+        args: ["celery", "-A", "gramps_webapi.celery", "worker", "--loglevel=INFO", "--concurrency=1"]
+        env: *env
+        resources:
+          requests:
+            cpu: 50m
+            memory: 192Mi
+          limits:
+            cpu: "1"
+            memory: 768Mi
+      redis:
+        image:
+          repository: docker.io/valkey/valkey
+          tag: "8.1-alpine@sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f"
+          pullPolicy: IfNotPresent
+        # A queue and rate-limit counters only: nothing to persist.
+        args: ["--save", "", "--appendonly", "no", "--maxmemory", "48mb", "--maxmemory-policy", "noeviction"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            memory: 96Mi
+
+persistence:
+  # Tree database, users database, media, search index, thumbnails, and the
+  # pre-backup snapshots.
+  data:
+    forceRename: gramps-web-data
+    type: persistentVolumeClaim
+    accessMode: ReadWriteOnce
+    # local-path does not enforce it; it states the ceiling.
+    size: 10Gi
+    storageClass: local-path
+    advancedMounts:
+      gramps-web:
+        web:
+          - {path: /root/.gramps/grampsdb, subPath: db}
+          - {path: /app/users, subPath: users}
+          - {path: /app/media, subPath: media}
+          - {path: /app/indexdir, subPath: indexdir}
+          - {path: /app/thumbnail_cache, subPath: thumbnail_cache}
+          - {path: /app/snapshot, subPath: snapshot}
+        worker:
+          - {path: /root/.gramps/grampsdb, subPath: db}
+          - {path: /app/users, subPath: users}
+          - {path: /app/media, subPath: media}
+          - {path: /app/indexdir, subPath: indexdir}
+          - {path: /app/thumbnail_cache, subPath: thumbnail_cache}
+  # Exports, reports, uploaded imports: written by one container, read by the other.
+  cache:
+    type: emptyDir
+    advancedMounts:
+      gramps-web:
+        init-dirs:
+          - path: /app/cache
+        web:
+          - path: /app/cache
+        worker:
+          - path: /app/cache
+  tmp:
+    type: emptyDir
+    advancedMounts:
+      gramps-web:
+        web:
+          - path: /tmp
+        worker:
+          - path: /tmp
+
+service:
+  gramps-web:
+    forceRename: gramps-web
+    controller: gramps-web
+    primary: true
+    type: ClusterIP
+    ports:
+      http:
+        port: 5000
+        protocol: TCP
+        primary: true
