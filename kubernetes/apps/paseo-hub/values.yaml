@@ -118,6 +118,12 @@ controllers:
       #   only touch its own thread;
       # - the Hub still adds no white_check_mark when a run finishes (above):
       #   a finished run is not a resolved request, and the agent decides.
+      # - a Slack app the Hub configures at runtime registers its outputs
+      #   through a wrapper that proxied only `slack.reply`; it now proxies
+      #   `slack.resolve` too, or the tool is never offered;
+      # - mark_resolved is left out of an agent session's compatibility
+      #   fingerprint, so threads whose agent predates it keep continuing
+      #   (without the tool) instead of failing on their next message.
       #
       # SREBoy hears thank-you reactions (Rounak, 14 Dec: an emoji-only thanks
       # should close the issue too). Needs SREBoy's reactions:read scope and
@@ -500,6 +506,66 @@ controllers:
               [
                 '          event: withSlackQuiet(buildSlackMergeData(rawEvent, botUserId, trigger.connectionId), isSlackWatch(match.trigger.filters))',
                 '          event: withSlackQuiet(buildSlackMergeData(rawEvent, botUserId, trigger.connectionId), isSlackWatch(match.trigger.filters) || String(rawEvent.id).startsWith("reply-reaction-"))',
+                1,
+              ],
+              // mark_resolved reaches the agent: the Hub registers outputs for
+              // a Slack app it configures at runtime through one wrapper that
+              // proxied only `slack.reply`, so the live `slack.resolve` never
+              // made the registry and no run was offered the tool.
+              [
+                lines(
+                  '            return this.withLease(active, () => output.execute(input));',
+                  '          }',
+                  '        }',
+                  '      ],',
+                  '      requests: provider === "discord" ? [] : [',
+                ),
+                lines(
+                  '            return this.withLease(active, () => output.execute(input));',
+                  '          }',
+                  '        },',
+                  '        ...provider === "slack" ? [{',
+                  '          type: "slack.resolve",',
+                  '          tool: resolveOutputTool,',
+                  '          available: (context) => {',
+                  '            const output = slot.active?.registration.outputs.find((candidate) => candidate.type === "slack.resolve");',
+                  '            return output !== void 0 && (output.available?.(context) ?? true);',
+                  '          },',
+                  '          execute: (input) => {',
+                  '            const active = slot.active;',
+                  '            const output = active?.registration.outputs.find((candidate) => candidate.type === "slack.resolve");',
+                  '            if (active === void 0 || output === void 0) {',
+                  '              throw unavailable("slack_output_unavailable");',
+                  '            }',
+                  '            return this.withLease(active, () => output.execute(input));',
+                  '          }',
+                  '        }] : []',
+                  '      ],',
+                  '      requests: provider === "discord" ? [] : [',
+                ),
+                1,
+              ],
+              // and adding it doesn't strand SREBoy's existing threads: an agent
+              // session's compatibility fingerprint covers its tools, so a
+              // follow-up whose tools differ fails ("Continuation settings
+              // differ"). mark_resolved stays out of the fingerprint: a thread
+              // started before it keeps its agent (without the tool), and a
+              // new thread gets it.
+              [
+                lines(
+                  '      const compatibility = fingerprint({',
+                  '        settings: policy?.compatibility,',
+                  '        tools,',
+                  '        grants: input.intent.tools',
+                  '      });',
+                ),
+                lines(
+                  '      const compatibility = fingerprint({',
+                  '        settings: policy?.compatibility,',
+                  '        tools: tools.filter((tool2) => tool2.name !== "mark_resolved"),',
+                  '        grants: input.intent.tools',
+                  '      });',
+                ),
                 1,
               ],
             ];
