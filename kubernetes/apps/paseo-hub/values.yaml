@@ -105,6 +105,32 @@ controllers:
       # never starts the trigger (the watcher steps aside for a group another
       # trigger answers). Upstream, `contains` means what `pattern` does: take
       # a watcher trigger down before dropping these edits.
+      #
+      # SREBoy closes what it resolved (Rounak, 14 Dec: once an issue is
+      # closed, by SREBoy or by a person, or the reporter is happy with it,
+      # put a check mark on the thread so the support tracker marks it
+      # complete). A trigger that lists the `slack.resolve` output gets the
+      # tool mark_resolved:
+      # - it puts white_check_mark on the first message of the run's own
+      #   thread, as the bot, and `undo: true` takes it off. The tracker reads
+      #   white_check_mark on that message as resolved;
+      # - it reaches no other message and no other emoji, so a run can still
+      #   only touch its own thread;
+      # - the Hub still adds no white_check_mark when a run finishes (above):
+      #   a finished run is not a resolved request, and the agent decides.
+      #
+      # SREBoy hears thank-you reactions (Rounak, 14 Dec: an emoji-only thanks
+      # should close the issue too). Needs SREBoy's reactions:read scope and
+      # its reaction_added bot event. Then:
+      # - a reaction from SLACK_THANKS_REACTIONS, by a person, on one of
+      #   SREBoy's own messages, in a thread that has an agent session, comes
+      #   in like an untagged reply in that thread, with the text
+      #   "(Slack reaction, not a message) <@who> reacted :name: to your
+      #   message <ts> in this thread." Finding the thread takes one
+      #   conversations.replies call;
+      # - every other reaction is dropped at intake, unrecorded;
+      # - its run is quiet: no eyes, hourglass or x, and no failure notice.
+      #   The agent decides whether it closes the issue (mark_resolved).
       patch-hub:
         image: &image
           repository: ghcr.io/getpaseo/hub
@@ -345,6 +371,135 @@ controllers:
                   '    async onMachineTerminated(context, reason, reactionState) {',
                   '      if (context.event?.slack?.quiet === true) return null;',
                 ),
+                1,
+              ],
+              // mark_resolved: a run can put white_check_mark on its own
+              // thread's first message, and take it off again.
+              [
+                'function createSlackReplyExecutor(options) {',
+                lines(
+                  'const resolveOutputTool = {',
+                  '  name: "mark_resolved",',
+                  '  description: "Puts a white_check_mark reaction on the first message of the Slack thread that triggered this execution, which the support tracker reads as resolved. With undo: true, takes it off again.",',
+                  '  inputSchema: {',
+                  '    type: "object",',
+                  '    properties: { undo: { type: "boolean" } },',
+                  '    additionalProperties: false',
+                  '  }',
+                  '};',
+                  'function createSlackResolveExecutor(options) {',
+                  '  return async function executeSlackResolve(input) {',
+                  '    const args = z$1.object({ undo: z$1.boolean().optional() }).strict().parse(input.args ?? {});',
+                  '    const context = SlackReplyOutputContextSchema.parse(input.outputContext);',
+                  '    const target = { organizationId: context.organizationId, teamId: context.teamId, channelId: context.channelId, messageTs: context.threadTs, name: "white_check_mark" };',
+                  '    if (args.undo === true) await options.client.removeReaction(target);',
+                  '    else await options.client.addReaction(target);',
+                  '  };',
+                  '}',
+                  'function createSlackReplyExecutor(options) {',
+                ),
+                1,
+              ],
+              [
+                lines(
+                  '        execute: createSlackReplyExecutor({ client: bot })',
+                  '      }',
+                ),
+                lines(
+                  '        execute: createSlackReplyExecutor({ client: bot })',
+                  '      },',
+                  '      {',
+                  '        type: "slack.resolve",',
+                  '        tool: resolveOutputTool,',
+                  '        available: outputContextProvider("slack"),',
+                  '        execute: createSlackResolveExecutor({ client: bot })',
+                  '      }',
+                ),
+                1,
+              ],
+              // Reactions: a thank-you reaction from a person on one of
+              // SREBoy's own messages, in a thread that has an agent session,
+              // comes in like an untagged reply there, and its run is quiet.
+              [
+                'function normalizeSlackEvent(envelope) {',
+                lines(
+                  'const SLACK_THANKS_REACTIONS = new Set(["+1", "thumbsup", "pray", "raised_hands", "tada", "clap", "heart", "heart_eyes", "ok_hand", "100", "muscle", "fire", "rocket", "partying_face", "star-struck", "white_check_mark", "heavy_check_mark", "ballot_box_with_check", "white_tick", "heavy_tick_mark", "done", "thankyou", "thank-you", "thank_you", "thanks"]);',
+                  'function normalizeSlackEvent(envelope) {',
+                ),
+                1,
+              ],
+              // the bot client finds a message's thread (one conversations.replies call),
+              [
+                lines('    readThreadMessages,', '    lookupUserName,', '    downloadAttachment', '  };'),
+                lines(
+                  '    threadRootOf: async (input) => {',
+                  '      const result = await queryJson(input.organizationId, input.teamId, "conversations.replies", { channel: input.channelId, ts: input.messageTs, limit: "1" });',
+                  '      const root = result?.ok === true ? result.messages?.[0] : void 0;',
+                  '      return typeof root?.ts === "string" ? typeof root.thread_ts === "string" ? root.thread_ts : root.ts : void 0;',
+                  '    },',
+                  '    readThreadMessages,',
+                  '    lookupUserName,',
+                  '    downloadAttachment',
+                  '  };',
+                ),
+                1,
+              ],
+              // the intake turns such a reaction into that reply before anything else,
+              [
+                lines(
+                  '  const normalizedEvent = normalizeSlackEvent(callback.data);',
+                  '  if (normalizedEvent === void 0) return;',
+                ),
+                lines(
+                  '  const reaction = await options.reactionAsReply?.(callback.data);',
+                  '  const normalizedEvent = normalizeSlackEvent(reaction ?? callback.data);',
+                  '  if (normalizedEvent === void 0) return;',
+                ),
+                1,
+              ],
+              // (once for the socket source, once for the webhook one)
+              [
+                'accept: (input) => options.accept(input), isWatchedThread: options.isWatchedThread',
+                'accept: (input) => options.accept(input), isWatchedThread: options.isWatchedThread, reactionAsReply: options.reactionAsReply',
+                2,
+              ],
+              [
+                lines(
+                  '      } catch {',
+                  '        return false;',
+                  '      }',
+                  '    },',
+                  '    ...slackSocketOptions(options)',
+                ),
+                lines(
+                  '      } catch {',
+                  '        return false;',
+                  '      }',
+                  '    },',
+                  '    reactionAsReply: async (envelope) => {',
+                  '      try {',
+                  '        const event = envelope.event;',
+                  '        const botUserId = envelope.authorizations?.[0]?.user_id;',
+                  '        if (event?.type !== "reaction_added" || event.item?.type !== "message" || typeof botUserId !== "string" || event.item_user !== botUserId || typeof event.user !== "string" || event.user === botUserId) return void 0;',
+                  '        const name = String(event.reaction ?? "").replace(/::skin-tone-\\d$/u, "");',
+                  '        if (!SLACK_THANKS_REACTIONS.has(name)) return void 0;',
+                  '        const organizationId = (await database.pool.query("select organization_id from slack_connections where team_id = $1 limit 1", [envelope.team_id])).rows[0]?.organization_id;',
+                  '        if (typeof organizationId !== "string") return void 0;',
+                  '        const threadTs = await bot.threadRootOf({ organizationId, teamId: envelope.team_id, channelId: event.item.channel, messageTs: event.item.ts });',
+                  '        if (typeof threadTs !== "string" || threadTs === event.item.ts) return void 0;',
+                  '        return { ...envelope, event_id: `reaction-${envelope.event_id}`, event: { type: "message", user: event.user, channel: event.item.channel, ts: event.event_ts, event_ts: event.event_ts, thread_ts: threadTs, text: `(Slack reaction, not a message) <@${event.user}> reacted :${name}: to your message ${event.item.ts} in this thread.` } };',
+                  '      } catch {',
+                  '        return void 0;',
+                  '      }',
+                  '    },',
+                  '    ...slackSocketOptions(options)',
+                ),
+                1,
+              ],
+              // and its run is quiet, like a watcher's.
+              [
+                '          event: withSlackQuiet(buildSlackMergeData(rawEvent, botUserId, trigger.connectionId), isSlackWatch(match.trigger.filters))',
+                '          event: withSlackQuiet(buildSlackMergeData(rawEvent, botUserId, trigger.connectionId), isSlackWatch(match.trigger.filters) || String(rawEvent.id).startsWith("reply-reaction-"))',
                 1,
               ],
             ];
