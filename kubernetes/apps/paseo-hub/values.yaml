@@ -105,6 +105,19 @@ controllers:
       # never starts the trigger (the watcher steps aside for a group another
       # trigger answers). Upstream, `contains` means what `pattern` does: take
       # a watcher trigger down before dropping these edits.
+      #
+      # SREBoy closes what it resolved (Rounak, 14 Dec: once an issue is
+      # closed, by SREBoy or by a person, or the reporter is happy with it,
+      # put a check mark on the thread so the support tracker marks it
+      # complete). A trigger that lists the `slack.resolve` output gets the
+      # tool mark_resolved:
+      # - it puts white_check_mark on the first message of the run's own
+      #   thread, as the bot, and `undo: true` takes it off. The tracker reads
+      #   white_check_mark on that message as resolved;
+      # - it reaches no other message and no other emoji, so a run can still
+      #   only touch its own thread;
+      # - the Hub still adds no white_check_mark when a run finishes (above):
+      #   a finished run is not a resolved request, and the agent decides.
       patch-hub:
         image: &image
           repository: ghcr.io/getpaseo/hub
@@ -344,6 +357,50 @@ controllers:
                 lines(
                   '    async onMachineTerminated(context, reason, reactionState) {',
                   '      if (context.event?.slack?.quiet === true) return null;',
+                ),
+                1,
+              ],
+              // mark_resolved: a run can put white_check_mark on its own
+              // thread's first message, and take it off again.
+              [
+                'function createSlackReplyExecutor(options) {',
+                lines(
+                  'const resolveOutputTool = {',
+                  '  name: "mark_resolved",',
+                  '  description: "Puts a white_check_mark reaction on the first message of the Slack thread that triggered this execution, which the support tracker reads as resolved. With undo: true, takes it off again.",',
+                  '  inputSchema: {',
+                  '    type: "object",',
+                  '    properties: { undo: { type: "boolean" } },',
+                  '    additionalProperties: false',
+                  '  }',
+                  '};',
+                  'function createSlackResolveExecutor(options) {',
+                  '  return async function executeSlackResolve(input) {',
+                  '    const args = z$1.object({ undo: z$1.boolean().optional() }).strict().parse(input.args ?? {});',
+                  '    const context = SlackReplyOutputContextSchema.parse(input.outputContext);',
+                  '    const target = { organizationId: context.organizationId, teamId: context.teamId, channelId: context.channelId, messageTs: context.threadTs, name: "white_check_mark" };',
+                  '    if (args.undo === true) await options.client.removeReaction(target);',
+                  '    else await options.client.addReaction(target);',
+                  '  };',
+                  '}',
+                  'function createSlackReplyExecutor(options) {',
+                ),
+                1,
+              ],
+              [
+                lines(
+                  '        execute: createSlackReplyExecutor({ client: bot })',
+                  '      }',
+                ),
+                lines(
+                  '        execute: createSlackReplyExecutor({ client: bot })',
+                  '      },',
+                  '      {',
+                  '        type: "slack.resolve",',
+                  '        tool: resolveOutputTool,',
+                  '        available: outputContextProvider("slack"),',
+                  '        execute: createSlackResolveExecutor({ client: bot })',
+                  '      }',
                 ),
                 1,
               ],
