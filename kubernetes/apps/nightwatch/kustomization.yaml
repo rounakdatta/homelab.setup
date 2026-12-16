@@ -17,9 +17,9 @@ namespace: apps
 # A node agent on every node (nodes.yaml) gives it each machine's CPU, RAM and
 # disk: the same binary, answering only the prober.
 #
-# A second, separate prober reports the Claude accounts' usage from agentfest's
-# account switcher (usage.yaml), so the cluster's own prober never depends on
-# agentfest's volume.
+# A second, separate prober reports the Claude accounts' usage, and Codex's
+# usage and sign-in, from files agentfest keeps (usage.yaml), so the cluster's
+# own prober never depends on agentfest's volume.
 #
 # Edit checks.yaml (or claude-usage.yaml) to add or change a check. The
 # ConfigMap name carries a hash of it, so a change rolls the pod.
