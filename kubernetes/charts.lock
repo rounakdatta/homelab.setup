@@ -9,11 +9,11 @@
 # come from the sibling kustomization.yaml and say where it came from.
 
 charts:
-  - path: kubernetes/apps/agentfest/charts/agentfest-0.2.24
+  - path: kubernetes/apps/agentfest/charts/agentfest-0.2.25
     chart: agentfest
-    version: 0.2.24
+    version: 0.2.25
     repo: oci://ghcr.io/rounakdatta/charts
-    sha256: 4318f3879ce48dd3d1b73123813a198aa1a6552e9f8d034d2f4e32dabbfec760
+    sha256: 2762e6d2bed1b96e772bff85f64eade7e8f32305715ff60bc08e751b429c8ab7
   - path: kubernetes/apps/applet/charts/applet-0.2.1
     chart: applet
     version: 0.2.1
