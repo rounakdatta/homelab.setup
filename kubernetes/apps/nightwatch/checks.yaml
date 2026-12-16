@@ -62,7 +62,7 @@ checks:
       ca_file: /secrets/kube/ca.crt
       value: $.status.readyReplicas
 
-  # ---- aiapi: is the Claude behind the gateway really answering? -------------
+  # ---- aiapi: are the Claude and the ChatGPT behind it really answering? -----
   # /health says ok even when the login is dead, so ask Anthropic instead.
   # count_tokens goes upstream with the OAuth token and generates nothing.
   - id: aiapi-session
@@ -85,7 +85,7 @@ checks:
 
   # The whole path, once an hour: one generated token from the cheapest model.
   - id: aiapi-generate
-    name: 1-token reply
+    name: Claude reply
     group: aiapi
     every: 1h
     timeout: 60s
@@ -100,10 +100,29 @@ checks:
       warn_status: [429]
     warn_above: 15s
 
+  # The same for ChatGPT, a word from its cheapest model. Fails when OpenAI no
+  # longer takes the login, and when it wants a newer Codex than the one the
+  # gateway presents as (cli-version, auth2api's values.yaml).
+  - id: aiapi-chatgpt
+    name: ChatGPT reply
+    group: aiapi
+    every: 1h
+    timeout: 60s
+    for: 90m
+    http:
+      method: POST
+      url: http://auth2api.apps.svc.cluster.local:8317/v1/messages
+      headers: {anthropic-version: "2023-06-01", content-type: application/json}
+      header_files: {x-api-key: /secrets/aiapi/api-key}
+      body: '{"model":"gpt-6-luna","max_tokens":16,"thinking":{"type":"disabled"},"messages":[{"role":"user","content":"Reply with one word: pong"}]}'
+      expect_json_has: [$.usage.output_tokens]
+      warn_status: [429]
+    warn_above: 15s
+
   # Both of the gateway's Claude accounts are loaded: with one, a rate limit
   # on it has nowhere to go (auth2api's seed-account, values.yaml).
   - id: aiapi-accounts
-    name: Accounts loaded
+    name: Claude accounts loaded
     group: aiapi
     every: 10m
     for: 30m
@@ -120,7 +139,7 @@ checks:
   # The seeded logins have no refresh token: when one lapses, only a new
   # setup-token fixes it. Warn a month ahead.
   - id: aiapi-login-expiry
-    name: First login expires in
+    name: First Claude login expires in
     group: aiapi
     display: {template: "in {v}"}
     every: 1h
@@ -133,7 +152,7 @@ checks:
     fail_below: 3d
 
   - id: aiapi-login-expiry-2
-    name: Second login expires in
+    name: Second Claude login expires in
     group: aiapi
     display: {template: "in {v}"}
     every: 1h
@@ -144,6 +163,21 @@ checks:
       until: $.providers.anthropic.accounts[1].expiresAt
     warn_below: 30d
     fail_below: 3d
+
+  # ChatGPT's renews itself: every eight days, for ten. So with less than two
+  # days left the renewal is failing, and there is still time for a new login.
+  - id: aiapi-chatgpt-expiry
+    name: ChatGPT login expires in
+    group: aiapi
+    display: {template: "in {v}"}
+    every: 1h
+    for: 3h
+    json:
+      url: http://auth2api.apps.svc.cluster.local:8317/admin/accounts
+      until: $.providers.codex.accounts[0].expiresAt
+    warn_below: 46h
+    fail_below: 3h
+    warn_reason: it should have renewed itself by now; sign in again (auth2api's values.yaml says how)
 
   # ---- Velero (the watcher also reads the backup itself in R2) ---------------
   # The timestamp reads 0 until the first backup after a Velero restart:
