@@ -1,3 +1,5 @@
+# The accounts agentfest's agents run on: Claude's two, then Codex's (below).
+#
 # The two Claude accounts agentfest (Paseo) and aiapi run on, as agentfest's
 # account switcher last read them: eng1 and eng2, two organisations of one
 # user, named by the first part of their organisation id (the switcher keys
@@ -61,4 +63,50 @@ checks:
       value: '$["*/380cdcb3-*"].fiveHour.percent'
       reset: '$["*/380cdcb3-*"].fiveHour.resetsAt'
       read_at: '$["*/380cdcb3-*"].fetchedAt'
+      max_age: 20m
+
+  # Codex, the other agent Paseo runs on agentfest, on one ChatGPT account.
+  # agentfest asks Codex itself every five minutes, sign-in and usage both,
+  # and keeps the answer in a file like the switcher's (dotfiles, the
+  # agent-context Paseo plugin). Its usage is a level, like Claude's. Its login
+  # is a check: no other account stands in for it, so once OpenAI refuses it a
+  # chat can't switch to Codex until somebody signs in again.
+  - id: codex-login
+    name: Login accepted
+    group: codex
+    every: 2m
+    # Three readings, so one bad answer from OpenAI isn't an alert.
+    for: 15m
+    unit: bool
+    display: {yes: signed in, no: signed out}
+    fail_below: 1
+    fail_reason: OpenAI no longer accepts its login; run codex login on agentfest
+    json:
+      url: file:///codex/usage.json
+      value: $.signedIn
+      read_at: $.checkedAt
+      max_age: 20m
+  - id: codex-week
+    name: Codex, this week
+    group: chatgpt
+    every: 2m
+    unit: "%"
+    display: {template: "{v} used", at: "resets {t}"}
+    json:
+      url: file:///codex/usage.json
+      value: $.week.percent
+      reset: $.week.resetsAt
+      read_at: $.fetchedAt
+      max_age: 20m
+  - id: codex-5h
+    name: Codex, 5 hours
+    group: chatgpt
+    every: 2m
+    unit: "%"
+    display: {template: "{v} used", at: "resets {t}"}
+    json:
+      url: file:///codex/usage.json
+      value: $.fiveHour.percent
+      reset: $.fiveHour.resetsAt
+      read_at: $.fetchedAt
       max_age: 20m

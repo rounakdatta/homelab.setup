@@ -1,9 +1,11 @@
 ---
 # The Claude accounts' usage, as agentfest's account switcher last read it
 # (the seamless-claude-accounts plugin refreshes it every few minutes for the
-# accounts in rotation). This prober reads that cache file and pushes it to
-# the watcher as agent `claude-usage`. It never calls Anthropic, so it adds
-# nothing to the accounts' own rate limits.
+# accounts in rotation), and Codex's usage and sign-in, which agentfest keeps
+# the same way. This prober reads those cache files and pushes them to the
+# watcher as agent `claude-usage` (its first name; the watcher knows its history
+# by it). It never calls Anthropic or OpenAI, so it adds nothing to the
+# accounts' own rate limits.
 #
 # Its own Deployment, not part of the cluster's prober: if agentfest's volume
 # ever goes away, only this stops (and says so), never the homelab's pushes.
@@ -76,6 +78,11 @@ spec:
             - name: usage
               mountPath: /usage
               subPath: .cache/seamless-claude-accounts
+              readOnly: true
+            # And Codex's, the same: only the directory of its usage file.
+            - name: usage
+              mountPath: /codex
+              subPath: .cache/codex-usage
               readOnly: true
       volumes:
         - name: config
