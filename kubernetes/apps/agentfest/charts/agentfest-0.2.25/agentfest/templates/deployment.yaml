@@ -69,6 +69,8 @@ spec:
               value: {{ .Values.paseo.webUi.enabled | quote }}
             - name: AGENTFEST_PASEO_CLAUDE_DEFAULT_MODE
               value: {{ .Values.paseo.claudeDefaultMode | quote }}
+            - name: AGENTFEST_PASEO_CODEX_DEFAULT_MODE
+              value: {{ .Values.paseo.codexDefaultMode | quote }}
             {{- if .Values.ssh.enabled }}
             - name: AGENTFEST_SSH_DIR
               value: {{ .Values.ssh.mountPath | quote }}

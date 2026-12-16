@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/rounakdatta/agentfest
-  tag: "0.2.24"
+  tag: "0.2.25"
 
 # Pin the self-updating components to exact versions rather than tracking
 # "latest", so upgrades are deliberate and reproducible. Bump after reviewing
@@ -9,14 +9,14 @@ image:
 #
 # 2.1.280 is the floor for Opus 5.5.
 claudeCode:
-  version: "2.1.318"
+  version: "2.1.348"
 
 # For Paseo's Codex provider. OpenCode and Antigravity come with the image.
 codex:
-  version: "0.167.0"
+  version: "0.178.0"
 
 paseo:
-  version: "0.16.1"
+  version: "0.21.5"
 
   # Loopback only. Phones and laptops come in through Paseo's relay, which
   # the daemon dials out to, so nothing in the cluster connects to it (festie
@@ -33,6 +33,11 @@ paseo:
   # session. The rest of "Opus 5.5 at max, bypass" — model, thinking level,
   # the profile, the projects — is declared in dotfiles (configs/paseo).
   claudeDefaultMode: bypassPermissions
+
+  # Codex's own defaults (auto-review, auto) run every command in its sandbox,
+  # which needs user namespaces this pod does not have: every command would
+  # fail, including in a chat moved to Codex from Claude.
+  codexDefaultMode: full-access
 
   # Synced from Bitwarden `agentfest/paseo_password` by the secrets play. The
   # same value goes into the Paseo app when pairing.
