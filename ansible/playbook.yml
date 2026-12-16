@@ -527,6 +527,16 @@
           claude-oauth-token: auth2api/claude_oauth_token
           claude-oauth-token-2: auth2api/claude_oauth_token_2
 
+      # aiapi's ChatGPT login: the token file `auth2api --login` writes. Its
+      # refresh token works once, so this copy only ever starts the gateway
+      # off (see seed-account in auth2api's values.yaml). `notes` because it is
+      # a JSON document.
+      - name: auth2api-codex
+        namespace: apps
+        type: notes
+        data:
+          login.json: auth2api/codex_login
+
       # eie's archive search (eie.taptappers.club/api/search, "Lost & Found"): a sidecar in the eie pod
       # (kubernetes/apps/hugo-sites/sites/eie) asks auth2api in-cluster. The same key as above, copied
       # into the sites namespace, where auth2api-credentials can't be read.

@@ -69,7 +69,7 @@ controllers:
       render-config:
         image:
           repository: ghcr.io/rounakdatta/auth2api
-          tag: "0579673"
+          tag: "ee887e0"
           pullPolicy: IfNotPresent
         command: ["/bin/sh", "-c"]
         args:
@@ -132,17 +132,30 @@ controllers:
             # front of it -- wrong-but-safe, never open.
             admin-auth: false
 
-            # The Claude Code release auth2api presents as. Anthropic serves a
-            # model only to a release new enough for it: at 2.1.88, Opus 5.5
-            # answered "Claude Code 2.1.88 does not support this model;
-            # version 2.1.280 or newer is required". Keep it at a current
-            # release (`claude --version`); older models accept newer ones.
+            # Names that Claude and ChatGPT both answer to, balanced over all
+            # three accounts by one rule: the account whose week refills
+            # soonest serves, paid extra usage comes last, and what one vendor
+            # turns down the other is asked. What an app sends to one of these
+            # may go to either vendor; any other model stays with its own.
+            model-groups:
+              auto: ["claude-sonnet-5-5", "gpt-6.2-sol"]
+              auto-max: ["claude-opus-5-5", "gpt-6.3-astra"]
+              auto-fast: ["claude-haiku-5-5", "gpt-6-luna"]
+
+            # The Claude Code and Codex releases auth2api presents as. Both
+            # vendors serve a model only to a release new enough for it: at
+            # 2.1.88, Opus 5.5 answered "Claude Code 2.1.88 does not support
+            # this model; version 2.1.280 or newer is required", and at
+            # 0.125.0 ChatGPT served no current model at all ("requires a
+            # newer version of Codex"). Keep them at a current release
+            # (`claude --version`, `codex --version`); older models accept
+            # newer ones.
             cloaking:
               cli-version: "2.1.283"
               entrypoint: "cli"
               codex:
                 originator: "codex_cli_rs"
-                cli-version: "0.125.0"
+                cli-version: "0.178.0"
               cursor:
                 client-version: "2.3.41"
                 client-type: "ide"
@@ -195,10 +208,23 @@ controllers:
       # for it when `expiresAt - now <= leadMs` (4h, manager.ts), so with a
       # year-long token it is never exercised; when that day comes the account
       # goes into cooldown and the fix is a new setup-token, not a better dummy.
+      #
+      # The ChatGPT account is a real login, with a refresh token that works
+      # ONCE: the gateway trades it every eight days and saves the next one on
+      # the volume. The copy in Bitwarden (auth2api/codex_login) is therefore
+      # dead from the first trade on, and is written once per login, told
+      # apart by the marker file; a new login there replaces the old one at
+      # the next start. It is aiapi's own login: one shared with a Codex
+      # elsewhere (agentfest's) would log the other out at its next trade.
+      # To renew it: `node dist/index.js --login --provider=codex` in a
+      # checkout of auth2api, with an auth-dir of its own; put the file it
+      # writes in Bitwarden (notes) with "email" set to "chatgpt"; delete the
+      # local copy; deploy. Mounted, not an env var, and optional: the Claude
+      # accounts serve without it.
       seed-account:
         image:
           repository: ghcr.io/rounakdatta/auth2api
-          tag: "0579673"
+          tag: "ee887e0"
           pullPolicy: IfNotPresent
         command: ["/bin/sh", "-c"]
         args:
@@ -246,6 +272,22 @@ controllers:
               }, null, 2), { mode: 0o600 });
               console.log(`${label}: seeded (expires ${year})`);
             }
+            try {
+              const login = JSON.parse(fs.readFileSync("/seed/codex/login.json", "utf8"));
+              const { createHash } = require("crypto");
+              const id = createHash("sha256").update(login.refresh_token).digest("hex");
+              const marker = path.join(dir, "codex-login.seeded");
+              if (fs.existsSync(marker) && fs.readFileSync(marker, "utf8") === id) {
+                console.log("chatgpt: already on the volume");
+              } else {
+                const to = path.join(dir, `codex-${login.email}.json`);
+                fs.writeFileSync(to, JSON.stringify(login, null, 2), { mode: 0o600 });
+                fs.writeFileSync(marker, id, { mode: 0o600 });
+                console.log("chatgpt: seeded");
+              }
+            } catch (err) {
+              console.log(`chatgpt: not seeded (${err.code ?? err.name})`);
+            }
             SEED
         env:
           # Not marked optional -- app-template's schema does not allow it on a
@@ -285,10 +327,10 @@ controllers:
           # `latest` is when the pod next restarts. IfNotPresent, because a
           # commit tag does not move, and a restart then needs no registry.
           #
-          # 0579673: accounts are chosen by the allowance Anthropic reports on
-          # each response; a spent account sits out until its refill time.
+          # ee887e0: the ChatGPT account serves beside the Claude ones, and the
+          # model-groups above share requests between all three.
           repository: ghcr.io/rounakdatta/auth2api
-          tag: "0579673"
+          tag: "ee887e0"
           pullPolicy: IfNotPresent
 
         # No command/args override: the image's ENTRYPOINT + CMD already are
@@ -384,7 +426,7 @@ controllers:
       main:
         image:
           repository: ghcr.io/rounakdatta/auth2api
-          tag: "0579673"
+          tag: "ee887e0"
           pullPolicy: IfNotPresent
         # Hold the container open without starting the server, so there is
         # something to exec into.
@@ -407,6 +449,20 @@ defaultPodOptions:
     node-role.kubernetes.io/control-plane: "true"
 
 persistence:
+  # The ChatGPT login to start from (see seed-account). `custom`, because only
+  # that can say optional.
+  codex-login:
+    type: custom
+    volumeSpec:
+      secret:
+        secretName: auth2api-codex
+        optional: true
+    advancedMounts:
+      main:
+        seed-account:
+          - path: /seed/codex
+            readOnly: true
+
   # compose's `auth-data:/data`. The OAuth token file per account, plus
   # stats.jsonl. This is the whole reason the deployment is stateful: losing it
   # means re-authorising every provider through a browser by hand.
