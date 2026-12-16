@@ -14,9 +14,9 @@ namespace: apps
 # that has more memory: Gramps Web is a single-page app that chains small API
 # calls, so ~200 ms to Paris would be paid on every one of them.
 #
-# No chart of its own that runs Celery, so app-template, as bichon and
-# paseo-hub. Bumping Gramps Web is the image tag AND digest in values.yaml; read
-# the API release notes first (the user database is migrated on start).
+# No chart of its own that runs Celery, so app-template, as bichon. Bumping
+# Gramps Web is the image tag AND digest in values.yaml; read the API release
+# notes first (the user database is migrated on start).
 #
 # Backups: Velero's nightly file-system backup takes the `data` volume. Its
 # pre-backup hook (values.yaml) first copies both SQLite databases into
