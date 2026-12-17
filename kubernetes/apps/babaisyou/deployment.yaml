@@ -26,10 +26,17 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: ghcr.io/rounakdatta/babaisyou:git-9f3d30fe5305@sha256:a9d1411509cf1a21ab4460f4895ea461363d369ff756717f09ebc107570fab13
+          image: ghcr.io/rounakdatta/babaisyou:git-9f3d30fe5305-gzip@sha256:df55a4d50574e5249c247c2ff355a8cb08d9c5d1c5159081d56ba1917e2f12ea
           # Revalidate the entry page on release. The server's default caches
           # HTML for a day, by which time the JS chunk names may have changed.
-          args: ["--port=8080", "--root=/public", "--security-headers=true", "--cache-control-headers=false"]
+          args:
+            - --port=8080
+            - --root=/public
+            - --security-headers=true
+            - --cache-control-headers=false
+            # On-demand Brotli could exhaust the pod during a single page load.
+            - --compression=false
+            - --compression-static=true
           ports:
             - name: http
               containerPort: 8080
