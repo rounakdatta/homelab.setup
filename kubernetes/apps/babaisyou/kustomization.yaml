@@ -1,0 +1,15 @@
+---
+# Static build of rounakdatta/BaBaIsYou. The image contains the Vite dist
+# directory on Static Web Server 2.44.4. All gameplay stays in the browser.
+# To update, run bun run check in the fork, then from a private GHCR login:
+#   tar --owner=0 --group=0 --transform='s,^dist,public,' -cf /tmp/site.tar dist
+#   crane append -b ghcr.io/static-web-server/static-web-server@sha256:fccd4ad68b2c7349e73614bb26130bb9b6c832d06abcfd14719c58c78778d3b7 \
+#     -f /tmp/site.tar -t ghcr.io/rounakdatta/babaisyou:git-$(git rev-parse --short=12 HEAD)
+# Pin the resulting tag and digest in deployment.yaml.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: apps
+resources:
+  - deployment.yaml
+  - service.yaml
+  - ingress.yaml

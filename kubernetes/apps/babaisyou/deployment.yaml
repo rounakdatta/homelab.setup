@@ -1,0 +1,50 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: babaisyou
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: babaisyou
+  template:
+    metadata:
+      labels:
+        app: babaisyou
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ghcr.io/rounakdatta/babaisyou:git-9f3d30fe5305@sha256:a9d1411509cf1a21ab4460f4895ea461363d369ff756717f09ebc107570fab13
+          # Revalidate the entry page on release. The server's default caches
+          # HTML for a day, by which time the JS chunk names may have changed.
+          args: ["--port=8080", "--root=/public", "--security-headers=true", "--cache-control-headers=false"]
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /index.html
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 48Mi

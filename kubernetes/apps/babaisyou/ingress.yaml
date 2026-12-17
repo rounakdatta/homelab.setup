@@ -1,0 +1,28 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: babaisyou
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    traefik.ingress.kubernetes.io/router.entrypoints: tailnet
+    nightwatch/name: Baba Is You
+    nightwatch/expect: "200"
+    nightwatch/repo: rounakdatta/BaBaIsYou
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - babaisyou.taptappers.club
+      secretName: babaisyou-tls
+  rules:
+    - host: babaisyou.taptappers.club
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: babaisyou
+                port:
+                  number: 80
