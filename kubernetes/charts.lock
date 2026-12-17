@@ -69,11 +69,11 @@ charts:
     version: 0.2.1
     repo: oci://ghcr.io/rounakdatta/charts
     sha256: 1a6d64d7274500522135db4f02e8537fbd634e9e3e160e054070d61c69c35535
-  - path: kubernetes/apps/texas-fold-em/charts/texas-fold-em-0.26.1
+  - path: kubernetes/apps/texas-fold-em/charts/texas-fold-em-0.27.0
     chart: texas-fold-em
-    version: 0.26.1
+    version: 0.27.0
     repo: oci://ghcr.io/rounakdatta/charts
-    sha256: 5974012f791d81fee725efebb67fb5dfcbe1e146c5a07ba5ced3ec1ecfb9ca2a
+    sha256: a5c5cc5f2413e4896d56066232487ad9c4510df7d4556661b52ba2c79e4b50a9
   - path: kubernetes/apps/towerofhn/charts/app-template-5.1.0
     chart: app-template
     version: 5.1.0

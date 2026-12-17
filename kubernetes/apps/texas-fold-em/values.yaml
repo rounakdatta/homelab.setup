@@ -118,6 +118,11 @@ extraEnv:
   # txns/month), so a multi-day outage self-heals on one tick.
   - name: TEXAS_FOLDEM_PERIODIC_SYNC_LIMIT
     value: "2000"
+  # Each credit card's bills, and whether they are paid (0.27.0), kept from
+  # fold.money: a handful of reads a look. GET /api/bills lists them, and
+  # hopkins keeps an unpaid one in front of you until it is.
+  - name: TEXAS_FOLDEM_BILLS_EVERY
+    value: "15m"
   # Read-only kill-switch for the firefly write surface. Initial deploy
   # leaves it OFF so we can preview-only first; flip to "true" if we
   # ever need to halt all writes without redeploying.
