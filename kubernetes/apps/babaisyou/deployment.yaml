@@ -1,0 +1,57 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: babaisyou
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: babaisyou
+  template:
+    metadata:
+      labels:
+        app: babaisyou
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      imagePullSecrets:
+        - name: ghcr-pull
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: ghcr.io/rounakdatta/babaisyou:git-9f3d30fe5305-gzip@sha256:df55a4d50574e5249c247c2ff355a8cb08d9c5d1c5159081d56ba1917e2f12ea
+          # Revalidate the entry page on release. The server's default caches
+          # HTML for a day, by which time the JS chunk names may have changed.
+          args:
+            - --port=8080
+            - --root=/public
+            - --security-headers=true
+            - --cache-control-headers=false
+            # On-demand Brotli could exhaust the pod during a single page load.
+            - --compression=false
+            - --compression-static=true
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /index.html
+              port: http
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 5m
+              memory: 8Mi
+            limits:
+              memory: 48Mi
