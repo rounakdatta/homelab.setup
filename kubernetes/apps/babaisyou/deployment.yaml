@@ -26,7 +26,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: ghcr.io/rounakdatta/babaisyou:git-9f3d30fe5305-gzip@sha256:df55a4d50574e5249c247c2ff355a8cb08d9c5d1c5159081d56ba1917e2f12ea
+          image: ghcr.io/rounakdatta/babaisyou:git-3a4a989296ff-gzip@sha256:7f4181781fda5dc04dfc234f9c3b6e555ae398cde72e19d41c8e7f9a7857ceec
           # Revalidate the entry page on release. The server's default caches
           # HTML for a day, by which time the JS chunk names may have changed.
           args:
