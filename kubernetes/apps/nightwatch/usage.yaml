@@ -84,12 +84,55 @@ spec:
               mountPath: /codex
               subPath: .cache/codex-usage
               readOnly: true
+        # Collect only token counters. Isolate the initial scan from the
+        # quota checks and expose only read-only session directories to it.
+        - name: tokens
+          image: ghcr.io/rounakdatta/nightwatch-prober:0.10.0
+          args:
+            - -config=/config/claude-usage.yaml
+            - -tokens=/logs
+          env:
+            - name: GOMAXPROCS
+              value: "1"
+            - name: GOMEMLIMIT
+              value: 128MiB
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 80Mi
+            limits:
+              cpu: 300m
+              memory: 192Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: signing
+              mountPath: /secrets/signing
+              readOnly: true
+            - name: usage
+              mountPath: /logs/claude
+              subPath: .claude/projects
+              readOnly: true
+            - name: usage
+              mountPath: /logs/codex
+              subPath: .codex/sessions
+              readOnly: true
+            - name: usage
+              mountPath: /logs/archive
+              subPath: .codex/archived_sessions
+              readOnly: true
       volumes:
         - name: config
           configMap:
             name: nightwatch-usage
         # The cluster prober's signing key, under its own agent name. World-
-        # readable inside this one-process container: without fsGroup, a
+        # readable inside these containers: without fsGroup, a
         # secret's group is root's.
         - name: signing
           secret:
