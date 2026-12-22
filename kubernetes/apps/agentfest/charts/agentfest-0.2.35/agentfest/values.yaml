@@ -3,7 +3,7 @@ image:
   # Pinned to the same tag as Chart.appVersion so a chart upgrade always
   # corresponds to one specific image. Override at install time if you need
   # to roll forward without bumping the chart.
-  tag: "0.2.33"
+  tag: "0.2.35"
   pullPolicy: IfNotPresent
 
 # One deployment is one computer. Scaling this is meaningless: the whole
@@ -14,20 +14,20 @@ replicaCount: 1
 # Claude Code is installed from npm into the persistent volume rather than
 # baked in from nixpkgs. The client version gates which models it can see —
 # nixpkgs' 2.1.86 predates Opus 5 and silently falls back to Opus 4.6, and
-# Opus 5.5 needs 2.1.280 or newer — and a read-only Nix store cannot
+# Opus 5.6 needs 2.1.354 or newer — and a read-only Nix store cannot
 # self-update out of that.
 #
 # Pinned to an exact version so upgrades are deliberate and reproducible. The
 # entrypoint compares the pin with the version actually installed, so an
 # install that drifted out of band is brought back to the pin on the next boot.
 claudeCode:
-  version: "2.1.348"
+  version: "2.1.354"
 
 # Codex, for Paseo's Codex provider: installed and pinned the same way as
 # Claude Code, and for the same reason. Sign it in once from a terminal with
 # `codex login --device-auth`.
 codex:
-  version: "0.178.0"
+  version: "0.179.0"
 
 # Paseo: the daemon that runs the agents, and that every client — the phone
 # app, the desktop app, the CLI — talks to.
