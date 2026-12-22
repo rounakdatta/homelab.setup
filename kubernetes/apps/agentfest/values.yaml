@@ -1,19 +1,19 @@
 image:
   repository: ghcr.io/rounakdatta/agentfest
-  tag: "0.2.33"
+  tag: "0.2.35"
 
 # Pin the self-updating components to exact versions rather than tracking
 # "latest", so upgrades are deliberate and reproducible. Bump after reviewing
 # the release notes, then restart the pod. All three pins are compared with
 # what is actually installed on the volume, so a drifted install is put back.
 #
-# 2.1.280 is the floor for Opus 5.5.
+# 2.1.354 is the floor for Opus 5.6, the default model in Paseo.
 claudeCode:
-  version: "2.1.348"
+  version: "2.1.354"
 
 # For Paseo's Codex provider. OpenCode and Antigravity come with the image.
 codex:
-  version: "0.178.0"
+  version: "0.179.0"
 
 paseo:
   version: "0.21.5"
