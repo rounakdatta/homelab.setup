@@ -182,7 +182,7 @@ controllers:
       voice:
         image:
           repository: ghcr.io/rounakdatta/towerofhan-voice
-          tag: "0.5.9@sha256:a8dab777ab311b57a6a6c2e58f92d637173f90445ba482f859cfb148bdecdb77"
+          tag: "0.5.20@sha256:889bb85c347d46ec642a966d7a1284d5d09420a8a48810ee52d3ce6a2532566d"
           pullPolicy: IfNotPresent
         # The standby lane: one thread (this VPS throttles sustained multi-core load
         # for every process on it). It takes nothing while any runner has been heard
@@ -265,7 +265,7 @@ controllers:
       main:
         image:
           repository: ghcr.io/rounakdatta/towerofhan-voice
-          tag: "0.5.9@sha256:a8dab777ab311b57a6a6c2e58f92d637173f90445ba482f859cfb148bdecdb77"
+          tag: "0.5.20@sha256:889bb85c347d46ec642a966d7a1284d5d09420a8a48810ee52d3ce6a2532566d"
           pullPolicy: IfNotPresent
         env:
           VOICE_URL: http://towerofhan.apps.svc.cluster.local:8788
