@@ -66,9 +66,13 @@ controllers:
           RETENTION_DAYS: "7"
           # Which audio is kept (the app's docs/AUDIO.md): only what a floor on the tower
           # can still play, and for a day after it could; at most 1 GB; nothing new voiced
-          # while the disk has under 15% free (tower-dry only logs what it would do; it
+          # while the disk has under 8% free (tower-dry only logs what it would do; it
           # ran first, 25 Nov). Roll back: age (RETENTION_DAYS alone).
           AUDIO_POLICY: "tower"
+          # (15% until 24 Dec, and the disk went under it: the tower stopped voicing twice, with
+          # its own audio at about 200 MB. 8% is after Nightwatch warns, at 10%, and before the
+          # kubelet starts evicting, at 5%)
+          DISK_FREE_MIN_PCT: "8"
           # Sponsoring (the app's apps/towerd/src/support.ts; on since 0.5.18, Rounak's ask on 27 Nov):
           # two small icons after the name in the corner (GitHub Sponsors' heart, a coffee cup), a
           # quiet line at the foot of the door, the icons in a table's letterbox on wide screens,
