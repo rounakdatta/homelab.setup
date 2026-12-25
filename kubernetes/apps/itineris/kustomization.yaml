@@ -55,7 +55,7 @@ namespace: apps
 helmCharts:
   - name: itineris
     repo: oci://ghcr.io/rounakdatta/charts
-    version: 0.26.0
+    version: 0.27.0
     releaseName: itineris
     namespace: apps
     valuesFile: values.yaml
@@ -63,6 +63,7 @@ helmCharts:
 resources:
   - ingress.yaml
   - ingress-admin.yaml
+  - networkpolicy.yaml
   - pvc.yaml
 
 # `tmp` and `config` are emptyDirs on both deployments — nothing in them

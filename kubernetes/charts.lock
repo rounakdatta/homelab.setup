@@ -49,11 +49,11 @@ charts:
     version: 5.1.0
     repo: oci://ghcr.io/bjw-s-labs/helm
     sha256: 620439b6817242f77862c034f5b4978388815f57df18cc85b667de268ae2473a
-  - path: kubernetes/apps/itineris/charts/itineris-0.26.0
+  - path: kubernetes/apps/itineris/charts/itineris-0.27.0
     chart: itineris
-    version: 0.26.0
+    version: 0.27.0
     repo: oci://ghcr.io/rounakdatta/charts
-    sha256: 55b0db812b1f6885d1b4f8c3cd019d796608b479d01fab46216516281f0209f3
+    sha256: 6bd121d3c2d19f7576bd2747570c48a6c6392587a84efe998edbc3855849e715
   - path: kubernetes/apps/lezepplean/charts/lezepplean-0.5.2
     chart: lezepplean
     version: 0.5.2

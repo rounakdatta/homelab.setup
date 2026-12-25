@@ -14,7 +14,7 @@ service:
   type: ClusterIP
   port: 80
 
-# nginx-unprivileged listens here; anything below 1024 would need a capability
+# nginx listens here; anything below 1024 would need a capability
 # the container drops.
 containerPort: 8080
 
@@ -94,18 +94,30 @@ admin:
     # The site's own public address, e.g. https://itineris.taptappers.club.
     # Derived from the request when empty, which is right behind one proxy.
     publicUrl: ""
-  # Uploads are decoded in memory and re-encoded by sharp. A 48 MP photo is
-  # ~200 MB decoded, and two uploads can be in flight at once, so the limit
-  # sits far above the request; sharp runs single-threaded with no cache to
-  # keep the peak bounded.
+  # The disk under the volume is shared with whatever else runs on the machine,
+  # and anybody may sign in. So a guest's journal holds so much (the owner, the
+  # first to sign in, has as much as there is), and nobody adds anything while
+  # less than so much of the disk is free; guests stop one journal's worth before
+  # that. In GB; 0 is no limit. Kubernetes starts to evict pods with 5-10% of a
+  # disk left: keep more than that free.
+  journalGb: 5
+  keepFreeGb: 2
+  # How many times a day guests may have Google asked about a place or a walk, all
+  # of them together; any one of them half of that. Keep it below what the key may
+  # ask in a day, and the owner is never left without. 0 is none at all.
+  guestLookups: 1000
+  # An upload goes to the disk as it arrives. What takes memory is opening it, and
+  # a process of its own does that (server/apart.js), which is stopped at 600 MB:
+  # one photo and one video at a time for the owner, and one of each for everybody
+  # else. Hardly any file comes near that, so the limit sits far above the request.
   resources:
     requests:
       cpu: 50m
       memory: 128Mi
     limits:
-      memory: 1Gi
+      memory: 2Gi
 
-# Pod-level. nginx-unprivileged runs as 101:101, and the admin image deliberately
+# Pod-level. The site's image runs as 101:101, and the admin image deliberately
 # uses the same uid so both own what the other writes on the shared volume.
 securityContext:
   runAsNonRoot: true
@@ -123,7 +135,7 @@ containerSecurityContext:
   capabilities:
     drop:
       - ALL
-  # Holds because nginx-unprivileged keeps its pid file and temp paths under
+  # Holds because nginx/nginx.conf keeps the pid file and temp paths under
   # /tmp (mounted as an emptyDir), and the admin writes only to the volume.
   readOnlyRootFilesystem: true
 

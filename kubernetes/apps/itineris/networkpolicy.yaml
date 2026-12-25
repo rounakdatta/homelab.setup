@@ -1,0 +1,69 @@
+---
+# Whom itineris may talk to. Its creator opens photos and videos from anybody with a
+# Google account; if one of them ever took it over, it must not become a way into the
+# rest of the cluster, the home network or the tailnet.
+#
+# The creator: DNS, and HTTPS to the public internet (Google's sign-in, Places, Routes
+#      and Maps links), with every private, carrier-grade-NAT (tailnet), link-local and
+#      loopback range excluded, as in towerofhn's.
+# The viewer: nobody. It is nginx in front of files.
+#
+# Egress only. Both are probed over HTTP by the kubelet, which this cluster's policies
+# filter like anybody else (see apps/cloudflared), and both are public anyway.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: itineris-admin-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: itineris-admin
+      app.kubernetes.io/instance: itineris
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/4
+              - 240.0.0.0/4
+      ports:
+        - protocol: TCP
+          port: 443
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: itineris-egress
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: itineris
+      app.kubernetes.io/instance: itineris
+  policyTypes:
+    - Egress
+  egress: []
