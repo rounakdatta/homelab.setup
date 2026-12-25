@@ -12,7 +12,7 @@ image:
   # on purpose: it puts the deployed image next to the chart version in
   # kustomization.yaml, so a bump PR touches both lines together -- the same
   # convention agentfest follows.
-  tag: "0.26.0"
+  tag: "0.27.0"
 
 # Photos, derivatives and the journal. local-path is advisory only (no quota
 # enforcement): the real limit is the node's free disk, so treat the size as
@@ -30,10 +30,18 @@ persistence:
 admin:
   enabled: true
   image:
-    tag: "0.26.0"
+    tag: "0.27.0"
   # EMPTY MEANS ANYONE, deliberately: every gallery carries a "Make my own"
   # button and strangers are meant to sign in and get their own journal.
   allowedEmails: ""
+  # ...so what they bring has an end. The volume is on the node's own disk, which
+  # everything else here uses too, and the kubelet starts to evict pods with 5% of it
+  # left (about 16 GB). Nobody adds photos with less than this much free, and guests
+  # stop one journal (the chart's 5 GB) before that.
+  keepFreeGb: 17
+  # What guests may have Google asked in a day, all of them together: well below what
+  # the key allows, so that the owner's own lookups never run out because of them.
+  guestLookups: 60
   # Google sign-in. With this set the service runs the authorization-code flow
   # itself and STOPS trusting the forward-auth header -- which is why
   # ingress-admin.yaml drops the tinyauth middleware in the same change. The
