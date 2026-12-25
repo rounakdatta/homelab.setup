@@ -1,62 +1,76 @@
-"""python3 -m unittest test_tidy   (from this folder)"""
-import os, sys, tempfile, time, unittest
+"""python3 -m unittest -b test_tidy   (from this folder)"""
+import errno, os, shutil, sys, tempfile, time, unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tidy
 from tidy import Tidy
 
 DAY = 86400
 A, B = "a" * 64, "b" * 64
+SCRATCH = ".cache/scratch"
 
 
 class TidyTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.home = self.tmp.name
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
         self.now = time.time()
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def at(self, path):
+        return os.path.join(self.home, path)
 
     def put(self, path, days=0.0, size=10):
-        p = os.path.join(self.home, path)
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, "wb") as f:
+        os.makedirs(os.path.dirname(self.at(path)), exist_ok=True)
+        with open(self.at(path), "wb") as f:
             f.write(b"x" * size)
         self.age(path, days)
-        return p
 
-    def age(self, path, days):
-        """Date the path, and every folder above it that is inside the home."""
-        p, t = os.path.join(self.home, path), self.now - days * DAY
+    def age(self, path, days, parents=True):
+        """Date the path and, by default, every folder above it that is inside the home."""
+        p, t = self.at(path), self.now - days * DAY
         while p != self.home:
             os.utime(p, (t, t), follow_symlinks=False)
-            p = os.path.dirname(p)
+            p = os.path.dirname(p) if parents else self.home
 
     def has(self, path):
-        return os.path.lexists(os.path.join(self.home, path))
+        return os.path.lexists(self.at(path))
+
+    def files(self, path):
+        top = self.at(path)
+        return sorted(os.path.relpath(os.path.join(d, f), top) for d, _, fs in os.walk(top) for f in fs)
 
     def tidy(self, **kw):
-        t = Tidy(self.home, now=self.now, busy_above=1e9, **kw)
+        t = Tidy(self.home, now=self.now, **{"busy_above": 1e9, **kw})
         t._written = lambda st: st.st_mtime  # a test can set mtimes, but no program can set a ctime
         return t
+
+    def after_delete(self, nth, act):
+        """act() runs just after the nth delete, as an agent at work would."""
+        unlink, done = os.unlink, []
+
+        def deleting(path):
+            unlink(path)
+            done.append(path)
+            if len(done) == nth:
+                act()
+
+        return mock.patch("os.unlink", deleting)
 
     # -- go
     def test_go_removes_only_old_cache_files(self):
         self.put(f".cache/go-build/ab/{A}-d", 3)
-        self.put(f".cache/go-build/ab/{B}-a", 1)
-        self.put(".cache/go-build/ab/notes.txt", 90)
-        self.put(".cache/go-build/README", 90)
-        self.put(".cache/go-build/fuzz/pkg/corpus", 90)
+        kept = [f"ab/{B}-a", "ab/notes.txt", "README", "fuzz/pkg/corpus", f"mine/{A}-d", f"mine/ab/{A}-d"]
+        for path, days in zip(kept, (1, 90, 90, 90, 90, 90)):
+            self.put(".cache/go-build/" + path, days)
         self.tidy().go()
-        self.assertFalse(self.has(f".cache/go-build/ab/{A}-d"))
-        for kept in (f"ab/{B}-a", "ab/notes.txt", "README", "fuzz/pkg/corpus"):
-            self.assertTrue(self.has(".cache/go-build/" + kept), kept)
+        self.assertEqual(self.files(".cache/go-build"), sorted(kept))
 
     def test_go_ignores_a_linked_cache(self):
         self.put(f"work/real/ab/{A}-d", 9)
-        os.makedirs(os.path.join(self.home, ".cache"))
-        os.symlink(os.path.join(self.home, "work/real"), os.path.join(self.home, ".cache/go-build"))
+        os.makedirs(self.at(".cache"))
+        os.symlink(self.at("work/real"), self.at(".cache/go-build"))
         self.tidy().go()
         self.assertTrue(self.has(f"work/real/ab/{A}-d"))
 
@@ -64,17 +78,38 @@ class TidyTest(unittest.TestCase):
     def test_npm_clears_the_cache_whole_and_nothing_else(self):
         self.put(".npm/_npx/abc/server.js", 40)
         self.put(".npm/_cacache/content-v2/sha512/aa/f", 5, size=9000)
-        self.age(".npm/_cacache", 1)
         self.tidy().npm(max_bytes=100)
-        self.assertFalse(self.has(".npm/_cacache"))
-        self.assertEqual(os.listdir(os.path.join(self.home, ".npm")), ["_npx"])
-        self.assertTrue(self.has(".npm/_npx/abc/server.js"))
+        self.assertEqual(os.listdir(self.at(".npm")), ["_npx"])
+        self.assertEqual(self.files(".npm"), ["_npx/abc/server.js"])
 
     def test_npm_waits_while_npm_is_working(self):
-        self.put(".npm/_cacache/content-v2/f", 5, size=9000)
-        self.put(".npm/_cacache/tmp/download", 0)
-        self.tidy().npm(max_bytes=100)
+        for busy in (".npm/_cacache", ".npm/_cacache/tmp"):
+            with self.subTest(busy):
+                self.put(".npm/_cacache/content-v2/f", 5)
+                self.put(".npm/_cacache/tmp/download", 5)
+                self.age(busy, 0, parents=False)
+                self.tidy().npm(max_bytes=100)
+                self.assertTrue(self.has(".npm/_cacache/content-v2/f"))
+
+    def test_npm_waits_if_npm_starts_while_the_cache_is_measured(self):
+        self.put(".npm/_cacache/content-v2/f", 5)
+        t = self.tidy()
+
+        def measuring(path, dirs=False):
+            yield from Tidy._files(t, path, dirs)
+            self.put(".npm/_cacache/tmp/download")
+
+        t._files = measuring
+        t.npm(max_bytes=100)
         self.assertTrue(self.has(".npm/_cacache/content-v2/f"))
+
+    def test_npm_never_finds_half_a_cache(self):
+        for name in "abc":
+            self.put(f".npm/_cacache/content-v2/{name}", 5)
+        seen = []
+        with self.after_delete(1, lambda: seen.append(self.has(".npm/_cacache"))):
+            self.tidy().npm(max_bytes=100)
+        self.assertEqual(seen, [False])
 
     def test_npm_leaves_a_small_cache(self):
         self.put(".npm/_cacache/content-v2/f", 50)
@@ -82,108 +117,224 @@ class TidyTest(unittest.TestCase):
         self.assertTrue(self.has(".npm/_cacache/content-v2/f"))
 
     def test_npm_finishes_an_interrupted_run(self):
-        self.put(".npm/_cacache.old-123/content-v2/f", 0)
+        self.put(".npm/_cacache.old-123/content-v2/f")
         self.tidy().npm()
-        self.assertFalse(self.has(".npm/_cacache.old-123"))
+        self.assertEqual(os.listdir(self.at(".npm")), [])
 
     # -- scratch
-    def test_scratch_clears_idle_folders_and_files(self):
-        self.put(".cache/scratch/old/deep/er/f", 8)
-        self.put(".cache/scratch/loose.log", 8)
-        self.put(".cache/scratch/fresh/f", 6)
+    def test_scratch_clears_what_is_idle(self):
+        self.put(f"{SCRATCH}/old/deep/er/f", 8)
+        self.put(f"{SCRATCH}/loose.log", 8)
+        self.put(f"{SCRATCH}/{'x' * 255}/f", 8)
+        self.put(SCRATCH + os.fsdecode(b"/not \xff utf-8\n/f"), 8)
+        self.put(f"{SCRATCH}/fresh/f", 6)
         self.tidy().scratch()
-        self.assertEqual(os.listdir(os.path.join(self.home, ".cache/scratch")), ["fresh"])
+        self.assertEqual(os.listdir(self.at(SCRATCH)), ["fresh"])
 
-    def test_scratch_keeps_a_folder_with_one_recent_file_deep_inside(self):
-        self.put(".cache/scratch/task/a/b/new", 1)
-        for old in (".cache/scratch/task/a/b", ".cache/scratch/task/a", ".cache/scratch/task"):
-            t = self.now - 60 * DAY
-            os.utime(os.path.join(self.home, old), (t, t))
-        self.put(".cache/scratch/task/old", 60)
-        self.tidy().scratch()
-        self.assertTrue(self.has(".cache/scratch/task/old"))
-        self.assertTrue(self.has(".cache/scratch/task/a/b/new"))
+    def test_scratch_keeps_a_folder_whole_if_anything_in_it_is_recent(self):
+        for recent in ("a/b/f", "a/b", "."):
+            with self.subTest(recent):
+                self.put(f"{SCRATCH}/task/a/b/f", 60)
+                self.put(f"{SCRATCH}/task/old", 60)
+                self.age(os.path.normpath(f"{SCRATCH}/task/{recent}"), 1, parents=False)
+                self.tidy().scratch()
+                self.assertEqual(self.files(SCRATCH), ["task/a/b/f", "task/old"])
 
     def test_scratch_gives_a_git_checkout_30_days(self):
         for name, days in (("clone20", 20), ("clone31", 31)):
-            self.put(f".cache/scratch/{name}/repo/.git/HEAD", days)
-        self.put(".cache/scratch/worktree20/.git", 20)
+            self.put(f"{SCRATCH}/{name}/repo/.git/HEAD", days)
+        self.put(f"{SCRATCH}/worktree20/.git", 20)
+        self.put(f"{SCRATCH}/.git/HEAD", 20)
         self.tidy().scratch()
-        self.assertEqual(sorted(os.listdir(os.path.join(self.home, ".cache/scratch"))), ["clone20", "worktree20"])
+        self.assertEqual(sorted(os.listdir(self.at(SCRATCH))), [".git", "clone20", "worktree20"])
 
     def test_scratch_removes_a_link_but_not_its_target(self):
         self.put("work/precious/f", 90)
-        self.put(".cache/scratch/task/f", 90)
-        for link in (".cache/scratch/task/to-work", ".cache/scratch/to-work"):
-            os.symlink(os.path.join(self.home, "work/precious"), os.path.join(self.home, link))
+        self.put(f"{SCRATCH}/task/f", 90)
+        for link in (f"{SCRATCH}/task/to-work", f"{SCRATCH}/to-work"):
+            os.symlink(self.at("work/precious"), self.at(link))
             self.age(link, 90)
         self.tidy().scratch()
-        self.assertEqual(os.listdir(os.path.join(self.home, ".cache/scratch")), [])
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
         self.assertTrue(self.has("work/precious/f"))
 
+    def test_a_file_that_also_lives_elsewhere_is_not_counted_as_space(self):
+        self.put("work/f", 90, size=9000)
+        os.makedirs(self.at(f"{SCRATCH}/task"))
+        os.link(self.at("work/f"), self.at(f"{SCRATCH}/task/f"))
+        self.age(f"{SCRATCH}/task", 90)
+        t = self.tidy()
+        t.scratch()
+        self.assertEqual((t.deleted, t.freed), (1, 0))
+
+    def test_scratch_counts_from_when_a_folder_arrived(self):
+        self.put("work/old-project/f", 90)
+        os.makedirs(self.at(SCRATCH))
+        os.rename(self.at("work/old-project"), self.at(f"{SCRATCH}/moved-in"))
+        Tidy(self.home, now=self.now, busy_above=1e9).scratch()  # by the real ctimes
+        self.assertTrue(self.has(f"{SCRATCH}/moved-in/f"))
+        Tidy(self.home, now=self.now + 8 * DAY, busy_above=1e9).scratch()
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
+
+    def test_scratch_clears_read_only_folders(self):
+        for name in ("a/mod/pkg@v1/file.go", "nix-copy/bin/tool", "z/f"):
+            self.put(f"{SCRATCH}/{name}", 9)
+        for name in ("a/mod/pkg@v1", "a/mod", "nix-copy/bin", "nix-copy"):
+            os.chmod(self.at(f"{SCRATCH}/{name}"), 0o555)
+        self.tidy().scratch()
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
+
+    def test_scratch_finishes_a_folder_it_was_stopped_in(self):
+        for i in range(6):
+            self.put(f"{SCRATCH}/task/{i}", 9)
+        with self.after_delete(3, mock.Mock(side_effect=SystemExit)), self.assertRaises(SystemExit):
+            self.tidy().scratch()
+        self.assertEqual(len(self.files(SCRATCH)), 3)
+        self.tidy().scratch()
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
+
+    def test_scratch_gives_back_a_folder_written_to_before_it_goes(self):
+        self.put(f"{SCRATCH}/task/a/old", 8)
+        self.put(f"{SCRATCH}/task/b/old", 8)
+        t = self.tidy()
+
+        def clear(path, before):  # its dates have been read, and nothing is deleted yet
+            self.put(f"{SCRATCH}/task/b/new")
+            Tidy._clear(t, path, before)
+
+        t._clear = clear
+        t.scratch()
+        self.assertEqual(self.files(SCRATCH), ["task/b/new"])
+
+    def test_scratch_never_mixes_an_old_folder_into_a_new_one_of_that_name(self):
+        for name in "ab":
+            self.put(f"{SCRATCH}/task/{name}", 9)
+
+        def start_afresh():
+            os.mkdir(self.at(f"{SCRATCH}/task"))
+            for name in self.files(f"{SCRATCH}/.deleting-task"):  # and a program still in the old one writes
+                self.age(f"{SCRATCH}/.deleting-task/{name}", 0)
+
+        with self.after_delete(1, start_afresh):
+            self.tidy().scratch()
+        self.assertEqual(len(self.files(f"{SCRATCH}/.deleting-task")), 1)
+        self.assertEqual(os.listdir(self.at(f"{SCRATCH}/task")), [])
+        self.now += 8 * DAY
+        self.tidy().scratch()
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
+
+    # -- all
     def test_other_cache_folders_are_never_cleared_for_being_old(self):
         self.put(".cache/claude-ptc/report.md", 400)
         self.put(".cache/uv/archive-v0/x/f", 400)
         t = self.tidy()
         t.go(), t.npm(), t.scratch()
-        self.assertTrue(self.has(".cache/claude-ptc/report.md"))
-        self.assertTrue(self.has(".cache/uv/archive-v0/x/f"))
+        self.assertEqual(self.files(".cache"), ["claude-ptc/report.md", "uv/archive-v0/x/f"])
+
+    def test_a_file_written_mid_run_is_judged_by_its_new_date(self):
+        for rule, folder, names in (("go", ".cache/go-build/ab", [c * 64 + "-d" for c in "abcdef"]),
+                                    ("scratch", SCRATCH, "abcdef"),
+                                    ("scratch", f"{SCRATCH}/task", "abcdef")):
+            with self.subTest(folder):
+                for name in names:
+                    self.put(f"{folder}/{name}", 9)
+                fd = os.open(self.at(folder), os.O_RDONLY)  # a program in the folder, whatever it is called now
+                self.addCleanup(os.close, fd)
+
+                def write():
+                    for name in os.listdir(fd):
+                        os.utime(name, (self.now, self.now), dir_fd=fd)
+
+                with self.after_delete(1, write):
+                    getattr(self.tidy(), rule)()
+                self.assertEqual(len(self.files(folder)), 5)
+                shutil.rmtree(self.at(folder))
 
     def test_a_file_that_vanishes_mid_run_does_not_stop_it(self):
         """Go trims its own cache too: between our listing and our look at the file, or just before our delete."""
-        for moment in ("os.scandir", "os.unlink"):
+        gone, listdir, unlink = self.at(f".cache/go-build/ab/{A}-d"), os.listdir, os.unlink
+
+        def listing(path):
+            found = listdir(path)
+            if path.endswith("/ab"):
+                unlink(gone)
+            return found
+
+        def deleting(path):
+            if path == gone:
+                unlink(gone)
+            unlink(path)
+
+        for moment, act in (("os.listdir", listing), ("os.unlink", deleting)):
             with self.subTest(moment):
                 self.put(f".cache/go-build/ab/{A}-d", 3)
                 self.put(f".cache/go-build/ab/{B}-d", 3)
-                scandir, unlink, gone = os.scandir, os.unlink, os.path.join(self.home, f".cache/go-build/ab/{A}-d")
+                t = self.tidy()
+                with mock.patch(moment, act):
+                    t.go()
+                self.assertEqual(self.files(".cache/go-build"), [])
+                self.assertEqual((t.deleted, t.failed), (1, 0))
 
-                def listing(path):
-                    found = list(scandir(path))
-                    if path.endswith("/ab"):
-                        unlink(gone)
-                    return found
+    def test_what_cannot_be_deleted_is_counted_and_passed_over(self):
+        self.put(f"{SCRATCH}/task/f", 9)
+        t = self.tidy()
+        with mock.patch("os.unlink", side_effect=PermissionError):
+            t.scratch()
+        self.assertEqual((t.failed, t.deleted, t.freed), (1, 0, 0))
+        self.assertEqual(self.files(SCRATCH), ["task/f"])
 
-                def deleting(path):
-                    if path == gone:
-                        unlink(gone)
-                    unlink(path)
+    def put_450_files(self):
+        self.put(f"{SCRATCH}/task/0", 9)
+        for i in range(1, 450):
+            os.link(self.at(f"{SCRATCH}/task/0"), self.at(f"{SCRATCH}/task/{i}"))
+        self.age(f"{SCRATCH}/task", 9)
 
-                with mock.patch(moment, listing if moment == "os.scandir" else deleting):
-                    self.tidy().go()
-                self.assertFalse(self.has(f".cache/go-build/ab/{B}-d"))
+    def test_it_waits_while_the_disk_is_busy(self):
+        self.put_450_files()
+        with mock.patch("time.sleep") as sleep, mock.patch.object(Tidy, "_pressure", side_effect=[90, 90, 10, 10]):
+            self.tidy(busy_above=25).scratch()
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [0.05, 5, 5, 0.05])
+        self.assertEqual(self.files(SCRATCH), [])
 
-    def test_scratch_keeps_what_is_written_while_it_deletes(self):
-        self.put(".cache/scratch/task/a/old", 8)
-        self.put(".cache/scratch/task/b/old", 8)
-        t, remove = self.tidy(), Tidy._remove_tree
-        def racing(path, *a, **k):
-            if path.endswith("/task"):  # an agent comes back to it at this moment
-                self.put(".cache/scratch/task/b/new", 0)
-            return remove(t, path, *a, **k)
-        t._remove_tree = racing
-        t.scratch()
-        self.assertTrue(self.has(".cache/scratch/task/b/new"))
+    def test_it_stops_if_the_disk_stays_busy(self):
+        self.put_450_files()
+        with mock.patch("time.sleep") as sleep, mock.patch.object(Tidy, "_pressure", return_value=90):
+            with self.assertRaises(SystemExit):
+                self.tidy(busy_above=25).scratch()
+        self.assertEqual(sum(c.args[0] for c in sleep.call_args_list), 900.05)
+        self.assertEqual(len(self.files(SCRATCH)), 250)
 
-    def test_scratch_counts_from_when_a_folder_arrived(self):
-        self.put("work/old-project/f", 90)
-        os.makedirs(os.path.join(self.home, ".cache/scratch"))
-        os.rename(os.path.join(self.home, "work/old-project"), os.path.join(self.home, ".cache/scratch/moved-in"))
-        Tidy(self.home, now=self.now, busy_above=1e9).scratch()  # the real dates, ctime included
-        self.assertTrue(self.has(".cache/scratch/moved-in/f"))
-        Tidy(self.home, now=self.now + 8 * DAY, busy_above=1e9).scratch()
-        self.assertFalse(self.has(".cache/scratch/moved-in"))
+    def test_a_full_disk_does_not_stop_it(self):
+        self.put(f"{SCRATCH}/task/f", 9)
+        with mock.patch("builtins.open", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.tidy().scratch()
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
 
-    # -- all
+    def test_every_run_is_logged_even_one_that_is_stopped(self):
+        os.makedirs(self.at(".cache"))
+        with mock.patch("sys.argv", ["tidy.py", "--home", self.home]):
+            tidy.main()
+            with mock.patch.object(Tidy, "npm", side_effect=SystemExit("busy")), self.assertRaises(SystemExit):
+                tidy.main()
+        with open(self.at(".cache/agentfest-tidy.log")) as f:
+            done, stopped = f.read().splitlines()
+        self.assertRegex(done, r"freed 0\.0 GB \(go 0\.0, npm 0\.0, scratch 0\.0\); \d+ GB free$")
+        self.assertRegex(stopped, r"freed 0\.0 GB \(go 0\.0, stopped by SystemExit\('busy'\)\); \d+ GB free$")
+
     def test_dry_run_counts_and_changes_nothing(self):
-        self.put(f".cache/go-build/ab/{A}-d", 3, size=9000)
-        self.put(".cache/scratch/old/f", 8, size=9000)
-        self.put(".npm/_cacache/content-v2/f", 5, size=9000)
+        kept = [f".cache/go-build/ab/{A}-d", f"{SCRATCH}/old/f", f"{SCRATCH}/.deleting-x/f", ".npm/_cacache/content-v2/f"]
+        for path in kept:
+            self.put(path, 8, size=9000)
+        os.chmod(self.at(f"{SCRATCH}/old"), 0o555)
+        os.mkdir(self.at(f"{SCRATCH}/empty"))
+        self.age(f"{SCRATCH}/empty", 8)
         t = self.tidy(dry_run=True)
         t.go(), t.npm(max_bytes=100), t.scratch()
-        self.assertEqual(t.deleted, 3)
-        self.assertGreater(t.freed, 20000)
-        for kept in (f".cache/go-build/ab/{A}-d", ".cache/scratch/old/f", ".npm/_cacache/content-v2/f"):
-            self.assertTrue(self.has(kept), kept)
+        self.assertEqual(t.deleted, 4)
+        self.assertGreater(t.freed, 30000)
+        self.assertEqual(self.files("."), sorted(kept))
+        self.assertEqual(os.stat(self.at(f"{SCRATCH}/old")).st_mode & 0o777, 0o555)
+        self.assertTrue(self.has(f"{SCRATCH}/empty"))
 
     def test_nothing_there_is_fine(self):
         t = self.tidy()
