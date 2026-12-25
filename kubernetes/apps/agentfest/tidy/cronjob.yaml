@@ -1,0 +1,91 @@
+---
+# Every six hours, clear what agents leave behind on agentfest (tidy.py, beside
+# this file, says exactly what): old Go build cache, npm's downloads once they
+# are large, and ~/.cache/scratch, where agents put throwaway files.
+#
+# On 25 Dec 2026 these had kanmani's disk 92% full. agentfest's home is a
+# local-path volume on the control plane, so this runs there. It mounts two
+# folders of that volume and nothing else, so projects, transcripts and keys are
+# out of its reach. It shares the volume, not the pod: agentfest never restarts
+# for it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: agentfest-tidy
+  labels:
+    app.kubernetes.io/name: agentfest-tidy
+spec:
+  # Clear of the image cleanup (03:10), and of synt-export and Velero (04:00).
+  schedule: "20 2,8,14,20 * * *"
+  timeZone: Asia/Kolkata
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agentfest-tidy
+    spec:
+      # No retry: the next run is six hours away and picks up where this one stopped.
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: agentfest-tidy
+          annotations:
+            # Velero backs up every pod volume unless told otherwise, and
+            # agentfest leaves its home out on purpose.
+            backup.velero.io/backup-volumes-excludes: home
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: "true"
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            # agentfest's user. No fsGroup: the kubelet must never re-own its files.
+            runAsUser: 1000
+            runAsGroup: 100
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: tidy
+              # The image synt-export runs, already on this node.
+              image: python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+              command: ["nice", "-n", "19", "python3", "-I", "/script/tidy.py", "--home=/agentfest"]
+              env:
+                # Log times in IST (POSIX form: musl has no zoneinfo here).
+                - name: TZ
+                  value: IST-5:30
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  cpu: 250m
+                  memory: 128Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /script
+                  readOnly: true
+                - name: home
+                  mountPath: /agentfest/.cache
+                  subPath: .cache
+                - name: home
+                  mountPath: /agentfest/.npm
+                  subPath: .npm
+          volumes:
+            - name: script
+              configMap:
+                name: agentfest-tidy-script
+            - name: home
+              persistentVolumeClaim:
+                claimName: agentfest-home
