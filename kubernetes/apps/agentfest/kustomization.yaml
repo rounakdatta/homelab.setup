@@ -18,3 +18,11 @@ helmCharts:
 
 resources:
   - networkpolicy.yaml
+  # Every six hours: clears old caches and agents' scratch files from the home.
+  - tidy/cronjob.yaml
+
+configMapGenerator:
+  # The name carries a hash of the script, so the next run uses a changed one.
+  - name: agentfest-tidy-script
+    files:
+      - tidy/tidy.py
