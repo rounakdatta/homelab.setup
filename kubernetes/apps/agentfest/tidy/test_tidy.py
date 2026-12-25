@@ -43,7 +43,7 @@ class TidyTest(unittest.TestCase):
 
     def tidy(self, **kw):
         t = Tidy(self.home, now=self.now, **{"busy_above": 1e9, **kw})
-        t._written = lambda st: st.st_mtime  # a test can set mtimes, but no program can set a ctime
+        t._written = lambda st, loose=False: st.st_mtime  # a test can set mtimes, but no program can set a ctime
         return t
 
     def scratch_by_real_dates(self, *around_hiding):
@@ -189,6 +189,20 @@ class TidyTest(unittest.TestCase):
         self.assertTrue(self.has(f"{SCRATCH}/moved-in/f"))
         Tidy(self.home, now=self.now + 8 * DAY, busy_above=1e9).scratch()
         self.assertEqual(os.listdir(self.at(SCRATCH)), [])
+
+    def test_scratch_keeps_a_loose_file_that_has_just_arrived_under_a_second_name(self):
+        """There is no folder around it to say that it is new, and its own mtime is old."""
+        self.put("work/app")
+        os.link(self.at("work/app"), self.at("work/app-too"))
+        self.put(f"{SCRATCH}/idle/result")
+        time.sleep(0.25)
+        os.rename(self.at("work/app-too"), self.at(f"{SCRATCH}/app"))
+        os.link(self.at(f"{SCRATCH}/idle/result"), self.at(f"{SCRATCH}/saved"))
+        Tidy(self.home, busy_above=1e9).scratch(days=0.2 / DAY, git_days=0.2 / DAY)
+        self.assertEqual(self.files(SCRATCH), ["app", "saved"])
+        time.sleep(0.25)
+        Tidy(self.home, busy_above=1e9).scratch(days=0.2 / DAY, git_days=0.2 / DAY)
+        self.assertEqual(self.files(SCRATCH), [])
 
     def test_scratch_clears_read_only_folders(self):
         for name in ("a/mod/pkg@v1/file.go", "nix-copy/bin/tool", "z/f"):

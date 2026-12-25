@@ -121,12 +121,14 @@ class Tidy:
                 yield from self._files(p, dirs)
 
     @staticmethod
-    def _written(st):
+    def _written(st, loose=False):
         """When it was last written, or put here. Not its mtime: what is moved or
         unpacked into place keeps an old one, but nothing can backdate a ctime.
         Except that a file with several names (uv, pnpm and git clones make them)
-        gets a new ctime whenever one of those names is added or deleted."""
-        several = st.st_nlink > 1 and not stat.S_ISDIR(st.st_mode)
+        gets a new ctime whenever one of those names is added or deleted. In a
+        folder its mtime will do, as the folder's own ctime says when it arrived.
+        A loose file has no such folder, so its ctime counts all the same."""
+        several = st.st_nlink > 1 and not stat.S_ISDIR(st.st_mode) and not loose
         return min(st.st_mtime, st.st_ctime) if several else st.st_ctime
 
     def _real_dir(self, *parts):
@@ -183,7 +185,7 @@ class Tidy:
         for p, st in self._entries(root):
             name = os.path.basename(p)
             if not stat.S_ISDIR(st.st_mode):
-                if self._written(st) < before:
+                if self._written(st, loose=True) < before:
                     self._remove(p, st)
             elif name.startswith(DELETING):
                 self._remove_tree(p, before)
