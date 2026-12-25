@@ -46,6 +46,20 @@ class TidyTest(unittest.TestCase):
         t._written = lambda st: st.st_mtime  # a test can set mtimes, but no program can set a ctime
         return t
 
+    def scratch_by_real_dates(self, *around_hiding):
+        """Most tests let a file's mtime stand for its ctime. This uses the real dates, where a week is a fifth of a
+        second. What an agent does just before a folder is hidden, and just after, can be passed in."""
+        time.sleep(0.25)
+        acts, rename = list(around_hiding), os.rename
+
+        def renaming(*a):
+            acts and acts.pop(0)()
+            rename(*a)
+            acts and acts.pop(0)()
+
+        with mock.patch("os.rename", renaming):
+            Tidy(self.home, busy_above=1e9).scratch(days=0.2 / DAY, git_days=0.2 / DAY)
+
     def after_delete(self, nth, act):
         """act() runs just after the nth delete, as an agent at work would."""
         unlink, done = os.unlink, []
@@ -193,18 +207,41 @@ class TidyTest(unittest.TestCase):
         self.tidy().scratch()
         self.assertEqual(os.listdir(self.at(SCRATCH)), [])
 
-    def test_scratch_gives_back_a_folder_written_to_before_it_goes(self):
-        self.put(f"{SCRATCH}/task/a/old", 8)
-        self.put(f"{SCRATCH}/task/b/old", 8)
-        t = self.tidy()
+    def test_scratch_gives_a_folder_back_whole_if_someone_returns_to_it(self):
+        """Its dates have been read and it is about to be hidden, when a file is written in it, or old things are moved in."""
+        self.put("work/folder/f")
+        self.put("work/file")
+        write = lambda: self.put(f"{SCRATCH}/task/b/new")
+        move = lambda what, to: lambda: os.replace(self.at(f"work/{what}"), self.at(f"{SCRATCH}/task/{to}"))
+        start_afresh = lambda: os.mkdir(self.at(f"{SCRATCH}/task"))
+        for what, acts, found in (("written", [write], ["task"]),
+                                  ("folder moved in", [move("folder", "moved")], ["task"]),
+                                  ("file moved in", [move("file", "a/moved")], ["task"]),
+                                  ("name taken", [write, start_afresh], ["task", "task-old"])):
+            with self.subTest(what):
+                self.put(f"{SCRATCH}/task/a/old")
+                self.put(f"{SCRATCH}/task/b/old")
+                self.scratch_by_real_dates(*acts)
+                self.assertEqual(sorted(os.listdir(self.at(SCRATCH))), found)
+                self.assertEqual(len(self.files(f"{SCRATCH}/{found[-1]}")), 3)
+                for name in found:
+                    shutil.rmtree(self.at(f"{SCRATCH}/{name}"))
 
-        def clear(path, before):  # its dates have been read, and nothing is deleted yet
-            self.put(f"{SCRATCH}/task/b/new")
-            Tidy._clear(t, path, before)
-
-        t._clear = clear
-        t.scratch()
-        self.assertEqual(self.files(SCRATCH), ["task/b/new"])
+    def test_scratch_clears_files_that_have_several_names(self):
+        """Adding or deleting one name of a file renews the ctime of all of them."""
+        self.put("uv-cache/f")
+        for folder in ("venv1", "venv2"):
+            self.put(f"{SCRATCH}/{folder}/own")
+            os.link(self.at("uv-cache/f"), self.at(f"{SCRATCH}/{folder}/f"))
+        for i in range(20):
+            os.link(self.at(f"{SCRATCH}/venv1/own"), self.at(f"{SCRATCH}/venv1/{i}"))
+        self.put(f"{SCRATCH}/unpacked/dated-next-year", -365)
+        self.put(f"{SCRATCH}/repo/pack")
+        self.put(f"{SCRATCH}/clone/own")
+        os.link(self.at(f"{SCRATCH}/repo/pack"), self.at(f"{SCRATCH}/clone/pack"))
+        self.scratch_by_real_dates(lambda: os.link(self.at("uv-cache/f"), self.at("uv-cache/new-venv")))
+        self.assertEqual(os.listdir(self.at(SCRATCH)), [])
+        self.assertTrue(self.has("uv-cache/f"))
 
     def test_scratch_never_mixes_an_old_folder_into_a_new_one_of_that_name(self):
         for name in "ab":
@@ -213,11 +250,11 @@ class TidyTest(unittest.TestCase):
         def start_afresh():
             os.mkdir(self.at(f"{SCRATCH}/task"))
             for name in self.files(f"{SCRATCH}/.deleting-task"):  # and a program still in the old one writes
-                self.age(f"{SCRATCH}/.deleting-task/{name}", 0)
+                self.age(f"{SCRATCH}/.deleting-task/{name}", 0, parents=False)
 
         with self.after_delete(1, start_afresh):
             self.tidy().scratch()
-        self.assertEqual(len(self.files(f"{SCRATCH}/.deleting-task")), 1)
+        self.assertEqual(len(self.files(f"{SCRATCH}/task-old")), 1)
         self.assertEqual(os.listdir(self.at(f"{SCRATCH}/task")), [])
         self.now += 8 * DAY
         self.tidy().scratch()
