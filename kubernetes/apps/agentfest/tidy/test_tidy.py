@@ -1,5 +1,6 @@
 """python3 -m unittest test_tidy   (from this folder)"""
 import os, sys, tempfile, time, unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tidy import Tidy
@@ -36,7 +37,9 @@ class TidyTest(unittest.TestCase):
         return os.path.lexists(os.path.join(self.home, path))
 
     def tidy(self, **kw):
-        return Tidy(self.home, now=self.now, busy_above=1e9, **kw)
+        t = Tidy(self.home, now=self.now, busy_above=1e9, **kw)
+        t._written = lambda st: st.st_mtime  # a test can set mtimes, but no program can set a ctime
+        return t
 
     # -- go
     def test_go_removes_only_old_cache_files(self):
@@ -125,6 +128,50 @@ class TidyTest(unittest.TestCase):
         t.go(), t.npm(), t.scratch()
         self.assertTrue(self.has(".cache/claude-ptc/report.md"))
         self.assertTrue(self.has(".cache/uv/archive-v0/x/f"))
+
+    def test_a_file_that_vanishes_mid_run_does_not_stop_it(self):
+        """Go trims its own cache too: between our listing and our look at the file, or just before our delete."""
+        for moment in ("os.scandir", "os.unlink"):
+            with self.subTest(moment):
+                self.put(f".cache/go-build/ab/{A}-d", 3)
+                self.put(f".cache/go-build/ab/{B}-d", 3)
+                scandir, unlink, gone = os.scandir, os.unlink, os.path.join(self.home, f".cache/go-build/ab/{A}-d")
+
+                def listing(path):
+                    found = list(scandir(path))
+                    if path.endswith("/ab"):
+                        unlink(gone)
+                    return found
+
+                def deleting(path):
+                    if path == gone:
+                        unlink(gone)
+                    unlink(path)
+
+                with mock.patch(moment, listing if moment == "os.scandir" else deleting):
+                    self.tidy().go()
+                self.assertFalse(self.has(f".cache/go-build/ab/{B}-d"))
+
+    def test_scratch_keeps_what_is_written_while_it_deletes(self):
+        self.put(".cache/scratch/task/a/old", 8)
+        self.put(".cache/scratch/task/b/old", 8)
+        t, remove = self.tidy(), Tidy._remove_tree
+        def racing(path, *a, **k):
+            if path.endswith("/task"):  # an agent comes back to it at this moment
+                self.put(".cache/scratch/task/b/new", 0)
+            return remove(t, path, *a, **k)
+        t._remove_tree = racing
+        t.scratch()
+        self.assertTrue(self.has(".cache/scratch/task/b/new"))
+
+    def test_scratch_counts_from_when_a_folder_arrived(self):
+        self.put("work/old-project/f", 90)
+        os.makedirs(os.path.join(self.home, ".cache/scratch"))
+        os.rename(os.path.join(self.home, "work/old-project"), os.path.join(self.home, ".cache/scratch/moved-in"))
+        Tidy(self.home, now=self.now, busy_above=1e9).scratch()  # the real dates, ctime included
+        self.assertTrue(self.has(".cache/scratch/moved-in/f"))
+        Tidy(self.home, now=self.now + 8 * DAY, busy_above=1e9).scratch()
+        self.assertFalse(self.has(".cache/scratch/moved-in"))
 
     # -- all
     def test_dry_run_counts_and_changes_nothing(self):

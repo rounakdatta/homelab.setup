@@ -60,25 +60,40 @@ class Tidy:
             time.sleep(0.05)
             self._wait_for_disk()
 
-    def _remove_tree(self, path):
-        for e in self._entries(path):
-            st = e.stat(follow_symlinks=False)
+    def _remove_tree(self, path, before=None):
+        """Delete a folder. With `before`, files written since then stay, and so
+        do the folders that hold them: someone came back to it."""
+        for e, st in self._entries(path):
             if stat.S_ISDIR(st.st_mode):
-                self._remove_tree(e.path)
-            else:
+                self._remove_tree(e.path, before)
+            elif before is None or self._written(st) < before:
                 self._remove(e.path, st)
         if not self.dry_run:
             try:
                 os.rmdir(path)
             except OSError:
-                pass  # something was just written there: the next run looks again
+                pass  # not empty: something in it is new, or was only just written
 
     @staticmethod
     def _entries(path):
+        """What is in a folder now, each with its own lstat. Agents and Go delete
+        files here too, so anything that vanishes meanwhile is left out."""
+        found = []
         try:
-            return list(os.scandir(path))
+            for e in os.scandir(path):
+                try:
+                    found.append((e, e.stat(follow_symlinks=False)))
+                except FileNotFoundError:
+                    pass
         except (FileNotFoundError, NotADirectoryError, PermissionError):
-            return []
+            pass
+        return found
+
+    @staticmethod
+    def _written(st):
+        """When it was last written, or put here: a folder moved or unpacked into
+        place keeps its old mtimes, but its ctime is the moment it arrived."""
+        return max(st.st_mtime, st.st_ctime)
 
     def _real_dir(self, *parts):
         """The folder, or None if it is missing or is itself a link."""
@@ -88,11 +103,10 @@ class Tidy:
     # -- the three rules ----------------------------------------------------------
     def go(self, days=2):
         root = self._real_dir(".cache", "go-build")
-        for d in self._entries(root) if root else []:
-            if not (GO_DIR.fullmatch(d.name) and d.is_dir(follow_symlinks=False)):
+        for d, dst in self._entries(root) if root else []:
+            if not (GO_DIR.fullmatch(d.name) and stat.S_ISDIR(dst.st_mode)):
                 continue
-            for f in self._entries(d.path):
-                st = f.stat(follow_symlinks=False)
+            for f, st in self._entries(d.path):
                 if stat.S_ISREG(st.st_mode) and GO_FILE.fullmatch(f.name) and st.st_mtime < self.now - days * DAY:
                     self._remove(f.path, st)
 
@@ -100,8 +114,8 @@ class Tidy:
         npm = self._real_dir(".npm")
         if not npm:
             return
-        for e in self._entries(npm):  # left by a run that was cut short
-            if e.name.startswith("_cacache.old-") and e.is_dir(follow_symlinks=False):
+        for e, st in self._entries(npm):  # left by a run that was cut short
+            if e.name.startswith("_cacache.old-") and stat.S_ISDIR(st.st_mode):
                 self._remove_tree(e.path)
         root = self._real_dir(".npm", "_cacache")
         if not root:
@@ -119,27 +133,23 @@ class Tidy:
 
     def scratch(self, days=7, git_days=30):
         root = self._real_dir(".cache", "scratch")
-        for e in self._entries(root) if root else []:
-            st = e.stat(follow_symlinks=False)
-            newest, git = st.st_mtime, e.name == ".git"
+        for e, st in self._entries(root) if root else []:
+            newest, git = self._written(st), e.name == ".git"
             if stat.S_ISDIR(st.st_mode):
                 for path, s in self._files(e.path, dirs=True):
-                    newest = max(newest, s.st_mtime)
+                    newest = max(newest, self._written(s))
                     git = git or os.path.basename(path) == ".git"
-            if newest >= self.now - (git_days if git else days) * DAY:
+            cutoff = self.now - (git_days if git else days) * DAY
+            if newest >= cutoff:
                 continue
             print(f"scratch: {e.name}, last written {time.strftime('%d %b', time.localtime(newest))}", flush=True)
             if stat.S_ISDIR(st.st_mode):
-                self._remove_tree(e.path)
+                self._remove_tree(e.path, before=cutoff)
             else:
                 self._remove(e.path, st)
 
     def _files(self, path, dirs=False):
-        for e in self._entries(path):
-            try:
-                st = e.stat(follow_symlinks=False)
-            except FileNotFoundError:
-                continue
+        for e, st in self._entries(path):
             if stat.S_ISDIR(st.st_mode):
                 if dirs:
                     yield e.path, st
