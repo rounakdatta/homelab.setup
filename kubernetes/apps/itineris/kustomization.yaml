@@ -55,7 +55,7 @@ namespace: apps
 helmCharts:
   - name: itineris
     repo: oci://ghcr.io/rounakdatta/charts
-    version: 0.27.0
+    version: 0.27.1
     releaseName: itineris
     namespace: apps
     valuesFile: values.yaml
