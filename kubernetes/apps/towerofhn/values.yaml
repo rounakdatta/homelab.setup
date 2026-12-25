@@ -57,7 +57,7 @@ controllers:
       web:
         image:
           repository: ghcr.io/rounakdatta/towerofhan-web
-          tag: "0.5.23@sha256:0f5a4842e902b1c5ab11fd0ff7652f23bd40c409e0762267ef427c44bb15324a"
+          tag: "0.5.24@sha256:a225092c09d901559184542533f40d1ca72d0d57cdde9d2cda81e3542644e9e8"
           pullPolicy: IfNotPresent
         env:
           VAR: /data
