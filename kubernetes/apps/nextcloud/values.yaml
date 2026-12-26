@@ -15,8 +15,7 @@
 #   has files at root — kustomization.yaml carries a JSON patch that strips
 #   the subPath line so files mount at the volume root.
 
-# 33.0.10 (from 33.0.1, 2026-11) for the security fixes since: an
-# ImageMagick bug reachable through previews, two 2FA bypasses, and more.
+# 33.0.12 (from 33.0.10, 2026-12): the 33 line's fixes since.
 # A patch release within 33: the image's entrypoint copies the new code in
 # (never touching data/ or config/) and runs `occ upgrade` once, before
 # Apache starts -- see startupProbe below.
@@ -30,7 +29,7 @@
 # Empty tag would fall back to chart AppVersion (33.0.3) and trigger
 # `occ upgrade` on first boot.
 image:
-  tag: "33.0.10-apache@sha256:81cb09055a20142521a267cea2bc27e6a81a065871c70850d209f08803567dbc"
+  tag: "33.0.12-apache@sha256:f83a5793c5c79a96114730f31cf7f98ce4b5f6b4748ee3f321b29e59a89cbf85"
   pullPolicy: IfNotPresent
 
 # Service name = nextcloud (matches what our standalone ingress.yaml expects).
@@ -387,6 +386,13 @@ nextcloud:
       #!/bin/sh
       set -eu
       occ() { php /var/www/html/occ "$@"; }
+
+      # In maintenance mode (a backup, an upgrade) occ has no app's commands, and a
+      # failure here keeps the pod from starting. The next normal start sets it up.
+      if occ config:system:get maintenance | grep -qx true; then
+        echo "maintenance mode: setup left to the next start"
+        exit 0
+      fi
 
       occ app:enable files_external >/dev/null
       # Local storage is off by default; this one mount is what it is for.
