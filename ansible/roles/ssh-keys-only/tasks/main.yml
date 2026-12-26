@@ -1,0 +1,51 @@
+---
+# Root signs in over OpenSSH with a key, never a password. Tailscale SSH, which
+# the deploys and everyday access use, does not read these settings.
+
+- name: Read root's authorized keys
+  ansible.builtin.slurp:
+    src: /root/.ssh/authorized_keys
+  register: ssh_keys_only_root_keys
+  no_log: true
+
+# Without one, this would close the last way in that does not need the tailnet.
+- name: Refuse when root has no key to sign in with
+  ansible.builtin.assert:
+    that: (ssh_keys_only_root_keys.content | b64decode) is search('(?m)^(ssh-|ecdsa-|sk-)')
+    fail_msg: "root has no authorized key; leaving SSH as it is"
+    quiet: true
+  no_log: true
+
+# 10-: sshd keeps the first value it reads, and cloud images ship a 50- file.
+- name: Keys only
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/10-homelab.conf
+    content: |
+      # Managed by homelab.setup (ansible/roles/ssh-keys-only).
+      PermitRootLogin prohibit-password
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    mode: "0644"
+    validate: sshd -t -f %s
+  register: ssh_keys_only_config
+
+# Every run: one that wrote the file and died here would otherwise leave
+# passwords on with nothing to show for it.
+- name: Reload sshd (open sessions stay)
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+  changed_when: ssh_keys_only_config.changed
+
+# Asked of the sshd that is running, not of its files.
+- name: It offers keys and nothing else
+  ansible.builtin.command: >-
+    ssh -o BatchMode=yes -o PreferredAuthentications=none -o ConnectTimeout=10
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1 true
+  register: ssh_keys_only_offer
+  changed_when: false
+  retries: 3
+  delay: 3
+  until: "'(publickey)' in ssh_keys_only_offer.stderr"
+  failed_when: "'(publickey)' not in ssh_keys_only_offer.stderr"
+  no_log: true
