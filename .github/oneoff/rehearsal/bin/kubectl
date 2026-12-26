@@ -1,0 +1,19 @@
+#!/bin/bash
+# Rehearsal only. The real kubectl, except for the backup tool, which the test
+# machine does not have: every question to it gets a healthy answer.
+real=${REAL_KUBECTL:?}; a=" $* "
+case "$a" in
+  *" -n velero "*)
+    case "$a" in
+      *backupstoragelocation*) echo Available ;;
+      *" get backups "*) echo '{"items":[]}' ;;
+      *" get backup "*errors*|*" label backup "*) ;;
+      *" get backup "*) echo Completed ;;
+      *podvolumebackups*) jq -n '{items: [["mariadb-data",487],["nextcloud-data",23000],["nextcloud-main",739],["obsidian",626]] | map({spec: {volume: .[0]}, status: {phase: "Completed", snapshotID: "x", progress: {totalBytes: (.[1] * 1048576)}}})}' ;;
+      *) echo "no stand-in for:$a" >&2; exit 9 ;;
+    esac; exit 0 ;;
+  *" apply -f - "*)
+    f=$(mktemp); cat > "$f"; if grep -q '^kind: Backup$' "$f"; then rm -f "$f"; exit 0; fi
+    "$real" "$@" < "$f"; r=$?; rm -f "$f"; exit $r ;;
+esac
+exec "$real" "$@"
