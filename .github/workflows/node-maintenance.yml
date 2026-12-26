@@ -63,9 +63,11 @@ jobs:
   maintain:
     runs-on: ubuntu-latest
     # actions: read lets the kubelet step see whether a deploy is running.
+    # id-token: GitHub vouches for this run to Tailscale, so no key is stored here.
     permissions:
       contents: read
       actions: read
+      id-token: write
     env:
       CONTROL: ${{ secrets.CONTROL_MACHINE_NAME }}
     steps:
@@ -77,11 +79,11 @@ jobs:
           persist-credentials: false
 
       - name: Setup Tailscale
-        uses: tailscale/github-action@v2
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
-          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
-          version: 1.76.1
-          args: --advertise-tags=tag:homelab
+          oauth-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          audience: api.tailscale.com/${{ secrets.TAILSCALE_CLIENT_ID }}
+          tags: tag:ci
 
       # Public logs: hide tailnet and node addresses from everything after this.
       - name: Mask addresses in this public log
