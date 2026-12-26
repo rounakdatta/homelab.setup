@@ -9,6 +9,11 @@ on:
       - '.github/workflows/deploy-stuff.yml'
   workflow_dispatch:
 
+# id-token: GitHub vouches for this run to Tailscale, so no key is stored here.
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -18,11 +23,11 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Tailscale
-        uses: tailscale/github-action@v2
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
         with:
-          authkey: ${{ secrets.TAILSCALE_AUTHKEY }}
-          version: 1.76.1
-          args: --advertise-tags=tag:homelab
+          oauth-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          audience: api.tailscale.com/${{ secrets.TAILSCALE_CLIENT_ID }}
+          tags: tag:ci
 
       # Public logs: hide tailnet and node addresses from everything after this.
       - name: Mask addresses in this public log

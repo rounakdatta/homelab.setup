@@ -66,7 +66,7 @@ Deployments happen whenever a PR gets merged to the `main` branch. Host-level ch
 4. Syncs secrets from Bitwarden to Kubernetes
 5. Applies all manifests via `kubectl apply -k`
 
-The whole setup requires just 5 GitHub secrets: `TAILSCALE_AUTHKEY`, `MACHINE_NAME`, and Bitwarden credentials. Idempotence is a strict requirement - running the same deployment twice should have no effect.
+The whole setup requires just a few GitHub secrets: `TAILSCALE_CLIENT_ID`, the machine names and Bitwarden credentials. No Tailscale key is stored: GitHub vouches for each run ([workload identity federation](https://tailscale.com/docs/features/workload-identity-federation)), and Tailscale gives it a short-lived `tag:ci` machine. Idempotence is a strict requirement - running the same deployment twice should have no effect.
 
 ## Backup mechanism
 
