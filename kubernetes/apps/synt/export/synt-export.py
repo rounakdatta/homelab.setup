@@ -20,6 +20,8 @@ pauses between files whenever that stops being true), sends one file at a time,
 and stops starting new uploads after --deadline seconds. One run at a time: a
 second one waits for the lock, then sends whatever is still left.
 
+A synt with a login wants a key: SYNT_IMPORT_KEY (its password works too).
+
 Logs counts and durations only, never paths, ids, titles or content.
 
 Exit codes: 0 done; 1 some files failed; 3 out of time (the rest is sent next
@@ -160,6 +162,8 @@ def upload(url, path, timeout):
             conn.putrequest("POST", u.path.rstrip("/") + "/api/import")
             conn.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
             conn.putheader("Content-Length", str(len(head) + size + len(tail)))
+            if key := os.environ.get("SYNT_IMPORT_KEY"):
+                conn.putheader("Authorization", f"Bearer {key}")
             conn.endheaders()
             conn.send(head)
             left = size

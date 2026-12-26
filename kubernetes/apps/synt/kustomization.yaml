@@ -73,3 +73,36 @@ patches:
                       secretKeyRef:
                         name: auth2api-credentials
                         key: api-key
+
+  # The login: the password opens the archive, the nightly export's key writes
+  # to it and reads nothing. synt reads both when it starts, and refuses to
+  # start on one that is missing or blank. Meilisearch holds the same messages
+  # and has no login set, so only synt, beside it in the pod, can reach it.
+  - target:
+      kind: Deployment
+      name: synt
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: synt
+      spec:
+        template:
+          spec:
+            containers:
+              - name: synt
+                env:
+                  - name: SYNT_PASSWORD
+                    valueFrom:
+                      secretKeyRef:
+                        name: synt-credentials
+                        key: password
+                  - name: SYNT_IMPORT_KEY
+                    valueFrom:
+                      secretKeyRef:
+                        name: synt-credentials
+                        key: import-key
+              - name: meilisearch
+                env:
+                  - name: MEILI_HTTP_ADDR
+                    value: 127.0.0.1:7700
