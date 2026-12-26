@@ -14,7 +14,7 @@
 #
 #   [worker]
 #   ${WORKER_MACHINE_NAME} ansible_user=root tailscale_mtu=1200 node_labels="{'homelab.setup/region': 'india', 'homelab.setup/city': 'rishra'}"
-#   ${WORKER_PARIS_MACHINE_NAME} ansible_user=root binder=true node_labels="{'homelab.setup/region': 'france', 'homelab.setup/city': 'paris'}"
+#   ${WORKER_PARIS_MACHINE_NAME} ansible_user=root binder=true public_address=true node_labels="{'homelab.setup/region': 'france', 'homelab.setup/city': 'paris'}"
 #   EOF
 #   ansible-playbook ansible/playbook.yml -i /tmp/inventory --tags infra
 
