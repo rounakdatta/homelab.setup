@@ -94,11 +94,15 @@
       tags: [traefik, infra]
 
     # Only what is public on purpose may be reached from the internet: Traefik's
-    # public door, tailscaled and SSH. Applies live.
+    # public door, tailscaled, and SSH with a key. Applies live.
     - role: edge-firewall
       tags: [edge-firewall, infra]
       vars:
         edge_firewall_extra_tcp_ports: [22]
+
+    # OpenSSH takes keys only. It is the way in when the tailnet is not.
+    - role: ssh-keys-only
+      tags: [ssh-keys-only, infra]
 
   # Where the node is (homelab.setup/city, /region), as for the workers below:
   # the status page shows it under each node's name.
