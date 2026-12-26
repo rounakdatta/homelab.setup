@@ -93,6 +93,13 @@
     - role: traefik
       tags: [traefik, infra]
 
+    # Only what is public on purpose may be reached from the internet: Traefik's
+    # public door, tailscaled and SSH. Applies live.
+    - role: edge-firewall
+      tags: [edge-firewall, infra]
+      vars:
+        edge_firewall_extra_tcp_ports: [22]
+
   # Where the node is (homelab.setup/city, /region), as for the workers below:
   # the status page shows it under each node's name.
   post_tasks:
@@ -171,6 +178,14 @@
     - role: binder
       tags: [binder, infra]
       when: binder | default(false) | bool
+
+    # A worker with a public address of its own (public_address=true on its
+    # inventory line). Nothing on it is meant for the internet but tailscaled.
+    - role: edge-firewall
+      tags: [edge-firewall, infra]
+      when: public_address | default(false) | bool
+      vars:
+        edge_firewall_tcp_ports: []
 
   post_tasks:
     - name: Label worker node

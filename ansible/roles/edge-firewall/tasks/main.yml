@@ -1,0 +1,186 @@
+---
+# Default-deny for NEW connections arriving on a host's public interface: only
+# the ports in defaults/main.yml, plus what the playbook adds for that host,
+# stay open. It is the second lock behind the traefik role, not the first:
+# private hosts have no router on the public door at all.
+#
+# Safe to apply live: the deploy reaches the host over Tailscale SSH, which
+# never touches the public interface's filter, and established flows survive.
+# New rules are on trial for ten minutes: unless this play gets back in and finds
+# the public ports answering, the host goes back to what it had. Only rules that
+# passed are ever loaded at boot.
+# If the tailnet is ever down, the way in is SSH with a key where the playbook
+# leaves 22 open, and the provider's console everywhere.
+#
+# For hosts with a public address. The home worker sits behind a NAT, and Home
+# Assistant there needs its LAN.
+#
+# The rules name the interface that held the default route at the last run. If
+# it is ever renamed, the table stops matching (it fails open) until the next
+# run re-reads it.
+
+- name: Find the public interface (the one with the default route)
+  ansible.builtin.set_fact:
+    edge_firewall_interface: "{{ ansible_default_ipv4.interface | default('') }}"
+  no_log: true
+
+- name: Refuse to filter an interface that is not the public one
+  ansible.builtin.assert:
+    that:
+      - edge_firewall_interface | length > 0
+      - edge_firewall_interface not in ['lo', 'tailscale0', 'cni0', 'flannel.1']
+    fail_msg: "No usable default-route interface; not touching the firewall"
+    quiet: true
+  no_log: true
+
+- name: Is nft here already?
+  ansible.builtin.stat:
+    path: /usr/sbin/nft
+  register: edge_firewall_nft
+
+# The nft tool only: the package never enables nftables.service
+# (dh_installsystemd --no-enable --no-start). Not on a host that has it: an apt
+# run there could restart services for nothing.
+- name: Install nft
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  when: not edge_firewall_nft.stat.exists
+
+# Its /etc/nftables.conf starts with `flush ruleset`: started or restarted at
+# any point, it wipes this table and k3s's and tailscale's rules with it.
+- name: Refuse while nftables.service is enabled
+  ansible.builtin.command: systemctl is-enabled nftables.service
+  register: edge_firewall_nftables_service
+  changed_when: false
+  failed_when: edge_firewall_nftables_service.stdout is match('enabled')
+
+# By name: a kernel that may not load modules on its own would refuse the rules.
+- name: Kernel modules the rules use, at every boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/homelab-edge-firewall.conf
+    content: |
+      # Managed by homelab.setup (ansible/roles/edge-firewall).
+      nft_ct
+      nft_fib_inet
+      nft_limit
+    mode: "0644"
+
+- name: Load them now
+  ansible.builtin.command: modprobe -a nft_ct nft_fib_inet nft_limit
+  changed_when: false
+
+- name: Rules directory
+  ansible.builtin.file:
+    path: /etc/homelab
+    state: directory
+    mode: "0700"
+
+- name: The rules for this host (checked by nft, not in use yet)
+  ansible.builtin.template:
+    src: edge-firewall.nft.j2
+    dest: /etc/homelab/edge-firewall.new
+    mode: "0600"
+    validate: nft -c -f %s
+  no_log: true
+
+- name: Edge firewall unit
+  ansible.builtin.copy:
+    src: homelab-edge-firewall.service
+    dest: /etc/systemd/system/homelab-edge-firewall.service
+    mode: "0644"
+  register: edge_firewall_unit
+
+# edge-firewall.nft is what the unit loads: the last rules that passed the trial
+# below, never ones that have not.
+- name: Are they the rules already in use?
+  ansible.builtin.shell: >-
+    cmp -s /etc/homelab/edge-firewall.new /etc/homelab/edge-firewall.nft
+    && systemctl is-active --quiet homelab-edge-firewall
+  register: edge_firewall_in_use
+  changed_when: false
+  failed_when: false
+
+# A timer on the host goes back to the rules the unit has loaded, or to none if
+# it has none; it looks when it fires, not when it is set. A restart does the
+# same, since the unit does not know the new ones yet.
+- name: Try new rules for ten minutes
+  ansible.builtin.shell: |
+    set -e
+    systemctl stop homelab-edge-firewall-undo.timer 2>/dev/null || true
+    systemd-run --collect --unit=homelab-edge-firewall-undo --on-active=10min /bin/sh -c \
+      'systemctl is-active --quiet homelab-edge-firewall && [ -s /etc/homelab/edge-firewall.nft ] && /usr/sbin/nft -f /etc/homelab/edge-firewall.nft || /usr/sbin/nft delete table inet homelab_edge'
+    /usr/sbin/nft -f /etc/homelab/edge-firewall.new
+  register: edge_firewall_trial
+  when: edge_firewall_in_use.rc != 0
+
+# Asked from where the play runs, so from outside. The deploy's own way in needs
+# no check of its own: each task from here on is a new connection over the tailnet.
+# sshd has to say its name, because systemd holds port 22 open without it.
+- name: The public ports still answer
+  ansible.builtin.wait_for:
+    host: "{{ ansible_default_ipv4.address }}"
+    port: "{{ item }}"
+    search_regex: "{{ 'SSH-' if item == 22 else omit }}"
+    timeout: 30
+    msg: "a public port does not answer; the host goes back to its old rules within ten minutes"
+  loop: "{{ edge_firewall_tcp_ports + edge_firewall_extra_tcp_ports }}"
+  delegate_to: localhost
+  become: false
+  when: edge_firewall_trial is changed
+  no_log: true
+
+# Only while the timer still waits. Once it has fired, that may be the very reason
+# this play got back in, so then nothing is kept.
+- name: Keep them
+  ansible.builtin.shell: >-
+    [ "$(systemctl show -p SubState --value homelab-edge-firewall-undo.timer)" = waiting ]
+    && systemctl stop homelab-edge-firewall-undo.timer
+    && cp /etc/homelab/edge-firewall.new /etc/homelab/edge-firewall.nft
+  when: edge_firewall_trial is changed
+
+# Every run, not only after a trial: a table deleted by hand would otherwise stay
+# gone until a reboot. `reloaded` starts the unit when it is inactive and reloads
+# it otherwise -- never `restarted`, which runs ExecStop first and leaves the
+# interface open until the start. A reload swaps the whole table in one
+# transaction, so it is harmless when nothing changed.
+- name: Load them now, and at every boot
+  ansible.builtin.systemd:
+    name: homelab-edge-firewall
+    enabled: true
+    state: reloaded
+    daemon_reload: "{{ edge_firewall_unit.changed }}"
+  changed_when: edge_firewall_trial is changed
+
+# A power cut in the next half minute would otherwise leave the unit empty or not
+# enabled, and the host open after it.
+- name: Write all of it to disk
+  ansible.builtin.command: >-
+    sync /etc/homelab/edge-firewall.nft /etc/modules-load.d/homelab-edge-firewall.conf
+    /etc/systemd/system/homelab-edge-firewall.service /etc/systemd/system/sysinit.target.wants
+  when: edge_firewall_trial is changed
+  changed_when: false
+
+# Yes/no only: the Actions logs of this repo are public.
+- name: Check the table is loaded
+  ansible.builtin.command: nft list table inet homelab_edge
+  register: edge_firewall_loaded
+  changed_when: false
+  failed_when: edge_firewall_loaded.rc != 0
+  no_log: true
+
+# Peers reach tailscaled directly on an allowed port; on any other they fall
+# back to DERP relays -- slower, never locked out. So a warning, not a failure.
+- name: Check tailscaled listens on an allowed UDP port
+  ansible.builtin.shell: >-
+    ss -Hulnp | grep -F '"tailscaled"' | grep -Eq ':({{ edge_firewall_udp_ports | join('|') }})\b'
+  register: edge_firewall_tailscaled_port
+  changed_when: false
+  failed_when: false
+
+- name: Warn when tailscaled is on another port
+  ansible.builtin.debug:
+    msg: "tailscaled is not on an allowed UDP port: direct connections will relay through DERP"
+  when: edge_firewall_tailscaled_port.rc != 0

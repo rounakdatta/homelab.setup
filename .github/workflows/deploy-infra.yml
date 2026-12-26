@@ -21,6 +21,11 @@ on:
         type: string
         default: 'all'
 
+# One at a time: a host may have new firewall rules on trial.
+concurrency:
+  group: deploy-infra
+  cancel-in-progress: false
+
 jobs:
   setup:
     runs-on: ubuntu-latest
@@ -165,7 +170,7 @@ jobs:
           EOF
           # The Paris VPS (Ubuntu): runs applet's phones, so it also gets binder.
           if [ -n "${WORKER_PARIS_MACHINE_NAME}" ]; then
-            echo "${WORKER_PARIS_MACHINE_NAME} ansible_user=root binder=true node_labels=\"{'homelab.setup/region': 'france', 'homelab.setup/city': 'paris'}\"" >> /tmp/inventory
+            echo "${WORKER_PARIS_MACHINE_NAME} ansible_user=root binder=true public_address=true node_labels=\"{'homelab.setup/region': 'france', 'homelab.setup/city': 'paris'}\"" >> /tmp/inventory
           fi
 
           ANSIBLE_CONFIG=~/.ansible.cfg ansible-playbook ansible/playbook.yml -i /tmp/inventory --tags "${TAGS}" --limit "${LIMIT}" -v
