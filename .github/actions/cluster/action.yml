@@ -1,8 +1,8 @@
 name: Reach the cluster
-description: Joins the tailnet as tag:ci, hides its addresses from this public log, and sets up kubectl
+description: Joins the tailnet as tag:ci, hides its addresses from this public log, and gives the job `ssh control` and kubectl
 
-# The job needs `id-token: write`: GitHub vouches for the run to Tailscale, so
-# no Tailscale key is stored in this repository.
+# The job needs `id-token: write`: GitHub vouches for the run to Tailscale, so no Tailscale key is
+# stored in this repository.
 inputs:
   tailscale-client-id:
     description: The federated identity's client id
@@ -20,12 +20,37 @@ runs:
         audience: api.tailscale.com/${{ inputs.tailscale-client-id }}
         tags: tag:ci
 
-    - name: Set up kubectl
+    - name: Set up ssh and kubectl
       shell: bash
       env:
         CONTROL: ${{ inputs.control }}
       run: |
-        .github/scripts/mask-addresses.sh
-        mkdir -p ~/.kube
-        tailscale ssh "root@$CONTROL" cat /etc/rancher/k3s/k3s.yaml | sed "s|//127.0.0.1:|//$CONTROL:|" > ~/.kube/config
-        .github/scripts/mask-addresses.sh  # (now the nodes' addresses too)
+        mkdir -p -m 700 ~/.ssh
+        cat >> ~/.ssh/config <<END
+        Host control
+          HostName $CONTROL
+          User root
+          # The tailnet has already proved which machine answers.
+          StrictHostKeyChecking no
+          UserKnownHostsFile /dev/null
+          LogLevel ERROR
+          # One connection for the whole job.
+          ControlMaster auto
+          ControlPath ~/.ssh/%C
+          ControlPersist yes
+          ServerAliveInterval 30
+        END
+        ssh -fN control
+
+        # kubectl runs on the control plane itself. It makes a request or two for every object, and
+        # from here each would cross the world. It also leaves the cluster's admin key where it is.
+        mkdir -p ~/.local/bin
+        cat > ~/.local/bin/kubectl <<'END'
+        #!/usr/bin/env bash
+        [[ " $* " == *" - "* ]] || exec < /dev/null
+        exec ssh control "k3s kubectl ${*@Q}"
+        END
+        chmod +x ~/.local/bin/kubectl
+        echo ~/.local/bin >> "$GITHUB_PATH"
+
+        PATH=~/.local/bin:$PATH .github/scripts/mask-addresses.sh
