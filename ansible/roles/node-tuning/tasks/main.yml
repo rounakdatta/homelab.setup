@@ -18,12 +18,16 @@
 # is set to LimitedSwap. Host services, k3s included, use the swap right away.
 # k3s already runs the kubelet with failSwapOn=false, so the kubelet keeps
 # starting with swap on.
-- name: Install the zram generator
-  ansible.builtin.apt:
-    name: systemd-zram-generator
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+#
+# The settings come before the package, which may start a device as it is installed.
+- name: zstd is loaded together with zram
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/homelab-zram.conf
+    mode: "0644"
+    content: |
+      # Managed by homelab.setup (ansible/roles/node-tuning).
+      # Where the kernel loads no module by itself, zram would silently do without zstd.
+      softdep zram pre: zstd
 
 - name: One zram swap device, half the size of RAM, zstd
   ansible.builtin.copy:
@@ -37,6 +41,13 @@
       zram-size = ram / 2
       compression-algorithm = zstd
       swap-priority = 100
+
+- name: Install the zram generator
+  ansible.builtin.apt:
+    name: systemd-zram-generator
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
 
 - name: Activate the zram swap device
   ansible.builtin.systemd:
@@ -116,6 +127,7 @@
 - name: Report swap, memory settings and CPU weights
   ansible.builtin.shell: |
     swapon --show
+    echo "zram0 compresses with: $(cat /sys/block/zram0/comp_algorithm)"
     sysctl vm.swappiness vm.page-cluster vm.watermark_scale_factor fs.inotify.max_user_instances fs.inotify.max_user_watches
     echo "system.slice cpu.weight=$(cat /sys/fs/cgroup/system.slice/cpu.weight) kubepods.slice cpu.weight=$(cat /sys/fs/cgroup/kubepods.slice/cpu.weight 2>/dev/null)"
   register: node_tuning_report
