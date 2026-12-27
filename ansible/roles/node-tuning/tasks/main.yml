@@ -24,10 +24,9 @@
 # 3:1 with zstd. Hot memory stays in RAM, and a burst finds free RAM instead of
 # pushing the node into thrashing, which is what starves etcd.
 #
-# Pods keep memory.swap.max=0 (the kubelet's default NoSwap) until the kubelet
-# is set to LimitedSwap. Host services, k3s included, use the swap right away.
-# k3s already runs the kubelet with failSwapOn=false, so the kubelet keeps
-# starting with swap on.
+# The host's services, k3s included, use the swap right away. Pods do in
+# proportion to what they request (LimitedSwap, roles/k3s). k3s already runs the
+# kubelet with failSwapOn=false, so it keeps starting with swap on.
 #
 # The settings come before the package, which may start a device as it is installed.
 - name: One zram swap device, half the size of RAM, zstd
