@@ -43,6 +43,7 @@ runs:
         ssh -fN control
 
         mkdir -p ~/.kube
-        ssh control cat /etc/rancher/k3s/k3s.yaml | sed "s|//127.0.0.1:|//$CONTROL:|" > ~/.kube/config || true
+        # (a new machine has none yet)
+        ssh control 'cat /etc/rancher/k3s/k3s.yaml 2>/dev/null || true' | sed "s|//127.0.0.1:|//$CONTROL:|" > ~/.kube/config
         chmod 600 ~/.kube/config
         .github/scripts/mask-addresses.sh

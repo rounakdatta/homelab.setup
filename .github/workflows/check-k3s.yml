@@ -1,0 +1,24 @@
+name: Check the k3s role
+
+# Installs k3s on the runner with the real playbook, changes a setting, and tries one that k3s
+# cannot start with. The control plane is no place to find out whether that is undone.
+on:
+  pull_request:
+    paths:
+      - 'ansible/ansible.cfg'
+      - 'ansible/inventory.yml'
+      - 'ansible/playbook.yml'
+      - 'ansible/group_vars/**'
+      - 'ansible/roles/k3s/**'
+      - '.github/workflows/check-k3s.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  k3s:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install --quiet "ansible-core==2.22.*"
+      - run: ansible/roles/k3s/tests/test.sh
