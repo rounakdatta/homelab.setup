@@ -35,7 +35,8 @@ well() {  # it runs, its kubelet is healthy, and on the control plane the API an
 }
 
 returns() {  # restarts it; it must be well three times in a row, within 5 minutes and 5 crashes
-  systemctl restart "$unit" || true
+  systemctl reset-failed "$unit"  # (its crashes are counted from here)
+  systemctl restart --no-block "$unit"  # (this would wait for as long as an agent finds no server)
   local times=0
   for _ in {1..60}; do
     sleep 5
@@ -54,7 +55,7 @@ if ! systemctl cat "$unit" > /dev/null 2>&1; then
 fi
 
 if [ ! -d used ]; then  # the first time on this machine: what it has now
-  mkdir used.new
+  rm -rf used.new && mkdir used.new
   for name in "${!place[@]}"; do [ ! -e "${place[$name]}" ] || cp "${place[$name]}" "used.new/$name"; done
   mv used.new used
 fi
@@ -65,7 +66,7 @@ if diff -rq -I '^#' new used; then  # (a comment is no reason to restart)
   exit
 fi
 
-well || { echo "$unit is not well as it is: look at that first"; exit 1; }
+well || { echo "$unit is not well as it is: look at that first ($PWD/used is what it started with last)"; exit 1; }
 put new
 if returns; then
   keep

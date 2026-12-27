@@ -6,8 +6,7 @@
 #
 # Why (2026-09-29): with CPU pressure at 70-90% the control plane had no
 # headroom. k3s crash-looped with "apiserver panic: context deadline exceeded"
-# (etcd starved) and the host rebooted. The facts behind each number are in the
-# "memory plan" sections of cluster-status.yml's node doctor.
+# (etcd starved) and the host rebooted. cluster-status.yml shows how it is now.
 
 # Compressed swap in RAM. The kernel moves only cold anonymous pages there
 # (idle processes, data loaded once and never touched again), compressed about
@@ -20,15 +19,6 @@
 # starting with swap on.
 #
 # The settings come before the package, which may start a device as it is installed.
-- name: zstd is loaded together with zram
-  ansible.builtin.copy:
-    dest: /etc/modprobe.d/homelab-zram.conf
-    mode: "0644"
-    content: |
-      # Managed by homelab.setup (ansible/roles/node-tuning).
-      # Where the kernel loads no module by itself, zram would silently do without zstd.
-      softdep zram pre: zstd
-
 - name: One zram swap device, half the size of RAM, zstd
   ansible.builtin.copy:
     dest: /etc/systemd/zram-generator.conf

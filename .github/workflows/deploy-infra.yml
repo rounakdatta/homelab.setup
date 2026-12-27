@@ -8,16 +8,17 @@ on:
   workflow_dispatch:
     inputs:
       tags:
-        description: 'Which roles: all, or for example node-tuning'
-        default: all
+        description: 'Which role'
+        type: choice
+        options: [all, node-tuning, disk-hygiene, tailscale-link, binder, k3s, traefik, edge-firewall, ssh-keys-only]
       limit:
-        description: 'Which machines: all, control or worker'
+        description: 'Which machines: all, control, worker, or one by its name in ansible/inventory.yml'
         default: all
 
 # Never while deploy-stuff.yml applies something.
 concurrency:
   group: cluster
-  cancel-in-progress: false
+  queue: max # (else a run that waits is cancelled by the next one that does)
 
 permissions:
   contents: read
@@ -49,4 +50,4 @@ jobs:
         run: ansible-playbook playbook.yml --tags "$TAGS" --limit "$LIMIT"
 
       - name: The nodes now
-        run: kubectl get nodes
+        run: ssh control k3s kubectl get nodes
