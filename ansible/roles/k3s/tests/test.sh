@@ -11,9 +11,9 @@ sudo ip link add tailscale0 type dummy
 sudo ip address add 100.64.0.1/32 dev tailscale0
 sudo ip link set tailscale0 up
 
-play() { sudo env "PATH=$PATH" ansible-playbook playbook.yml --connection local --limit kanmani --tags k3s "$@"; }
+play() { ansible-playbook playbook.yml --connection local --become --limit kanmani --tags k3s "$@"; }
 live() { sudo k3s kubectl get --raw /api/v1/nodes/kanmani/proxy/configz | jq -r ".kubeletconfig | $1"; }
-is() { [ "$2" = "$3" ] && echo "ok: $1" || { echo "NOT ok: $1: $2, expected $3"; exit 1; }; }
+is() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "NOT ok: $1: $2, expected $3"; exit 1; fi; }
 starts() { sudo journalctl -u k3s --output cat | grep -c '^Starting k3s'; }
 
 echo "== a new machine"
