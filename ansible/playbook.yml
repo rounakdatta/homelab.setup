@@ -9,6 +9,7 @@
 
 - name: The machines
   hosts: all
+  environment: {NEEDRESTART_SUSPEND: "1"}  # installing a package must not restart services on the way
   pre_tasks:
     # no_log, here and wherever an address could show: the Actions logs of this repository are public.
     - name: Its address on the tailnet
