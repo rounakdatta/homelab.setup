@@ -3,7 +3,7 @@
 # compromised it must not become a way into the rest of the cluster, the home network or the tailnet.
 #
 # In:  Traefik (kube-system) to the API's port only; agentfest to both ports (seeding the catalogue and the
-#      sign-ins through the admin server, and checks). Probes are exec probes, so they need no rule.
+#      sign-ins through the admin server, and checks). The kubelet's probes need no rule: a pod's own node is always let in.
 # Out: DNS; auth2api for Claude; LeZeppLean for lyrics; and HTTPS to the public internet (YouTube Music, Spotify, Wikipedia, Open
 #      Library, Open-Meteo), with every private, carrier-grade-NAT (tailnet), link-local and loopback range excluded.
 #

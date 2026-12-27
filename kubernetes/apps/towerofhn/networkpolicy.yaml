@@ -4,8 +4,8 @@
 # way into the rest of the cluster, the home network or the tailnet.
 #
 # In:  Traefik (kube-system) and agentfest (checks), to towerd's port; the voice runners
-#      (and agentfest) to its voice port. Probes are exec probes, so they need no rule
-#      (as telly's).
+#      (and agentfest) to its voice port. The kubelet's probes need no rule: a
+#      pod's own node is always let in.
 # Out: DNS; auth2api for the tags; HTTPS to the public internet (the HN Firebase API,
 #      and the Anthropic API if ANTHROPIC_API_KEY is set), with every private,
 #      carrier-grade-NAT (tailnet), link-local and loopback range excluded.
