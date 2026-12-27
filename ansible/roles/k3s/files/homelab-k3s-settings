@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Managed by homelab.setup (ansible/roles/k3s). Edits here are lost.
+#
+# Makes k3s run with the settings in /etc/homelab/k3s/new. When they differ from those it started
+# with last (/etc/homelab/k3s/used), it is restarted once, and gets the old ones back if it does
+# not return with the new. Containers keep running through that; the API is away for a minute or
+# two. Before k3s is installed this only puts them in place.
+#
+#   homelab-k3s-settings k3s|k3s-agent
+set -euo pipefail
+unit=$1
+cd /etc/homelab/k3s
+
+declare -A place=(
+  [config.yaml]=/etc/rancher/k3s/config.yaml.d/homelab.yaml
+  [resolv.conf]=/etc/rancher/k3s/resolv.conf
+  [kubelet.conf]=/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-homelab-memory.conf
+  [containerd.toml]=/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.tmpl
+  [containerd-images.toml]=/etc/rancher/k3s/containerd-images.toml
+)
+
+put() {  # the settings in this folder; a file it does not have goes
+  for name in "${!place[@]}"; do
+    if [ -e "$1/$name" ]; then install -D -m 644 "$1/$name" "${place[$name]}"; else rm -f "${place[$name]}"; fi
+  done
+}
+
+keep() {  # the new ones, as those in use
+  rm -rf used.new && cp -r new used.new && rm -rf used && mv used.new used
+}
+
+well() {  # it runs, its kubelet is healthy, and on the control plane the API answers
+  systemctl is-active -q "$unit" && curl -fs -m 5 -o /dev/null http://127.0.0.1:10248/healthz &&
+    { [ "$unit" != k3s ] || k3s kubectl get --raw /readyz --request-timeout=5s > /dev/null 2>&1; }
+}
+
+returns() {  # restarts it; it must be well three times in a row, within 5 minutes and 5 crashes
+  systemctl restart "$unit" || true
+  local times=0
+  for _ in {1..60}; do
+    sleep 5
+    if well; then times=$((times + 1)); else times=0; fi
+    [ "$times" -lt 3 ] || return 0
+    [ "$(systemctl show "$unit" -p NRestarts --value)" -lt 5 ] || return 1
+  done
+  return 1
+}
+
+if ! systemctl cat "$unit" > /dev/null 2>&1; then
+  put new
+  keep
+  echo "in place for the first start"
+  exit
+fi
+
+if [ ! -d used ]; then  # the first time on this machine: what it has now
+  mkdir used.new
+  for name in "${!place[@]}"; do [ ! -e "${place[$name]}" ] || cp "${place[$name]}" "used.new/$name"; done
+  mv used.new used
+fi
+if diff -rq -I '^#' new used; then  # (a comment is no reason to restart)
+  put new
+  keep
+  echo "unchanged"
+  exit
+fi
+
+well || { echo "$unit is not well as it is: look at that first"; exit 1; }
+put new
+if returns; then
+  keep
+  echo "restarted: $unit runs with the new settings"
+else
+  put used
+  returns && echo "$unit did not come back with the new settings, so it has the old ones again" || echo "$unit is DOWN, with its old settings too"
+  exit 1
+fi

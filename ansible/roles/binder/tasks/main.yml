@@ -8,7 +8,7 @@
 
 - name: Install linux-modules-extra for the running kernel (provides binder_linux)
   ansible.builtin.apt:
-    name: "linux-modules-extra-{{ ansible_kernel }}"
+    name: "linux-modules-extra-{{ ansible_facts.kernel }}"
     state: present
     update_cache: true
     cache_valid_time: 3600

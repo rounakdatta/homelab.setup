@@ -1,0 +1,13 @@
+name: k3s role (try)
+on:
+  push:
+    branches: [tidy-up]
+    paths: ['ansible/**', '.github/workflows/k3s-role-test.yml']
+permissions: {contents: read}
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install ansible-core
+      - run: ansible/roles/k3s/tests/test.sh

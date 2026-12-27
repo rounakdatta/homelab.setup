@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Tries this role on a machine that may be thrown away (it installs k3s there, so a CI runner): a
+# first install, a second run that changes nothing, a new setting, and one that k3s cannot start
+# with, which has to be undone. The playbook is the real one; only the tailnet is made up.
+set -euo pipefail
+cd "$(dirname "$0")/../../.."
+[ ! -e /usr/local/bin/k3s ] || { echo "k3s is installed here already: not a machine for this test"; exit 1; }
+
+printf '#!/bin/sh\necho 100.64.0.1\n' | sudo install -m 755 /dev/stdin /usr/local/bin/tailscale
+sudo ip link add tailscale0 type dummy
+sudo ip address add 100.64.0.1/32 dev tailscale0
+sudo ip link set tailscale0 up
+
+play() { sudo env "PATH=$PATH" ansible-playbook playbook.yml --connection local --limit kanmani --tags k3s "$@"; }
+live() { sudo k3s kubectl get --raw /api/v1/nodes/kanmani/proxy/configz | jq -r ".kubeletconfig | $1"; }
+is() { [ "$2" = "$3" ] && echo "ok: $1" || { echo "NOT ok: $1: $2, expected $3"; exit 1; }; }
+starts() { sudo journalctl -u k3s --output cat | grep -c '^Starting k3s'; }
+
+echo "== a new machine"
+play
+is "an overflow kills one process" "$(live .singleProcessOOMKill)" true
+is "room for the host" "$(live .systemReserved.memory)" 1536Mi
+is "name servers" "$(live .resolvConf)" /etc/rancher/k3s/resolv.conf
+is "containerd measures less often" "$(sudo /var/lib/rancher/k3s/data/current/bin/containerd --config /var/lib/rancher/k3s/agent/etc/containerd/config.toml config dump | awk '/stats_collect_period/ {print $3}')" 600
+is "Secrets are encrypted" "$(sudo k3s secrets-encrypt status | awk '/^Encryption Status/ {print $3}')" Enabled
+is "k3s's own volume provisioner is out" "$(sudo k3s kubectl get deployment -n kube-system local-path-provisioner --ignore-not-found)" ""
+is "it started once" "$(starts)" 1
+
+echo "== again"
+play | tee /tmp/again
+is "nothing changed" "$(grep -c 'changed=0' /tmp/again)" 1
+is "no restart" "$(starts)" 1
+
+echo "== a new setting"
+play -e '{"kubelet_reserved": {"system": {"memory": "700Mi"}, "kube": {"memory": "700Mi"}}}'
+is "it is in use" "$(live .systemReserved.memory)" 700Mi
+is "one restart" "$(starts)" 2
+
+echo "== one it cannot start with"
+! play -e '{"kubelet_reserved": {"system": {"memory": "nonsense"}, "kube": {}}}' || { echo "NOT ok: it passed"; exit 1; }
+is "the one before is back" "$(live .systemReserved.memory)" 700Mi
+is "and it runs" "$(systemctl is-active k3s)" active

@@ -1,0 +1,8 @@
+# Managed by homelab.setup (ansible/roles/k3s).
+node-name: {{ inventory_hostname }}
+resolv-conf: /etc/rancher/k3s/resolv.conf
+{% if k3s_unit == 'k3s' %}
+# In etcd. The key is in /var/lib/rancher/k3s/server/cred/encryption-config.json; a new cluster
+# makes its own and gets every Secret from Bitwarden again, so there is none to carry along.
+secrets-encryption: true
+{% endif %}

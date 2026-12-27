@@ -1,6 +1,5 @@
 ---
 # Tie k3s to Tailscale, and size Tailscale for the pod network.
-# Needs k3s_unit (k3s on the control plane, k3s-agent on workers).
 #
 # flannel's VXLAN device (flannel.1) is built on tailscale0. Restarting
 # tailscaled recreates tailscale0 and the kernel deletes flannel.1 with it;
@@ -27,6 +26,9 @@
       [Unit]
       After=tailscaled.service
       PartOf=tailscaled.service
+      [Service]
+      # tailscaled counts as started before its interface is there.
+      ExecStartPre=/bin/sh -c 'until ip link show tailscale0 >/dev/null 2>&1; do sleep 2; done'
     mode: '0644'
   register: tailscale_link_dropin
 

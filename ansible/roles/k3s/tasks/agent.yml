@@ -1,0 +1,37 @@
+---
+# As this machine reaches it, so that it does not matter whether this run includes the control plane.
+- name: The control plane's address
+  ansible.builtin.command: tailscale ip -4 {{ hostvars[groups.control[0]].ansible_host }}
+  register: k3s_server_ip
+  changed_when: false
+  no_log: true
+
+- name: The key to join with, once the control plane has one
+  ansible.builtin.slurp:
+    src: /var/lib/rancher/k3s/server/node-token
+  delegate_to: "{{ groups.control[0] }}"
+  register: k3s_token
+  until: k3s_token is succeeded
+  retries: 60
+  delay: 10
+  when: not k3s_binary.stat.exists
+  no_log: true
+
+- name: Install the agent
+  ansible.builtin.shell: >-
+    curl -sfL https://get.k3s.io | sh -s - agent --node-ip={{ host_tailscale_ip }} --flannel-iface=tailscale0
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+    K3S_URL: https://{{ k3s_server_ip.stdout }}:6443
+    K3S_TOKEN: "{{ k3s_token.content | b64decode | trim }}"
+  when: not k3s_binary.stat.exists
+  no_log: true
+
+# An agent keeps the address it was installed with. One still named a control plane that had moved,
+# and found the real one only through the list it had saved. Used from its next start on.
+- name: Where the control plane is now
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/system/k3s-agent.service.env
+    regexp: '^K3S_URL='
+    line: "K3S_URL='https://{{ k3s_server_ip.stdout }}:6443'"
+  no_log: true
