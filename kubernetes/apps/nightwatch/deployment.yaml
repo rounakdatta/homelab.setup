@@ -76,7 +76,7 @@ spec:
         - name: config
           configMap:
             name: nightwatch-checks
-        # Bitwarden nightwatch/signing_seed, synced by the ansible secrets play.
+        # Bitwarden nightwatch/signing_seed (kubernetes/secrets.toml).
         - name: signing
           secret:
             secretName: nightwatch

@@ -14,7 +14,7 @@ image:
   pullPolicy: IfNotPresent
 
 # Schedule on the rishra worker (India), where the cameras live on the LAN.
-# The label is applied by ansible/playbook.yml's worker post_task.
+# The labels come from ansible/inventory.yml.
 nodeSelector:
   homelab.setup/region: india
   homelab.setup/city: rishra
@@ -102,8 +102,8 @@ resources:
     cpu: 4000m
     memory: 6Gi
 
-# RTSP credentials, synced into the cluster from Bitwarden by
-# ansible/playbook.yml's k8s_secrets section as the `frigate-rtsp-credentials`
+# RTSP credentials, synced into the cluster from Bitwarden
+# (kubernetes/secrets.toml) as the `frigate-rtsp-credentials`
 # Secret. Each key in the Secret is exposed as an env var; reference them
 # in cameras[].ffmpeg.inputs[].path as `{FRIGATE_RTSP_USERNAME}` and
 # `{FRIGATE_RTSP_PASSWORD}`. These must match the credentials configured

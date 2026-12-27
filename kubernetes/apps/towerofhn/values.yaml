@@ -8,8 +8,7 @@
 #                                                     ^                ^
 #                         runner (Kokoro lanes) on each worker node    voice (one fallback lane, beside the data)
 #
-# Both images are private (the repository is): pulled with the ghcr-pull Secret,
-# rebuilt by deploy-stuff.yml from GHCR_READ_TOKEN, as for applet and lezepplean.
+# Both images are private (the repository is): pulled with the ghcr-pull Secret.
 
 global:
   createDefaultServiceAccount: false

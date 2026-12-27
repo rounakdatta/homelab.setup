@@ -29,8 +29,8 @@ persistence:
   size: 1Gi
   accessMode: ReadWriteOnce
 
-# Use the texas-fold-em-credentials Secret synced from Bitwarden by ansible.
-# Keys (synced by ansible/playbook.yml):
+# Use the texas-fold-em-credentials Secret synced from Bitwarden
+# (kubernetes/secrets.toml). Keys:
 #   - broker-key   — bearer auth for /token consumers
 #   - admin-key    — bearer auth for /init and /admin/*
 #   - firefly-pat  — long-lived Firefly III PAT (integration)

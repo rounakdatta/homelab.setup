@@ -61,7 +61,7 @@ patches:
       # Lost & Found, the archive's search: eie's site/search/server.py beside nginx, on the files nginx
       # serves (read-only) and the search's own files (copied by the fetch above). Standard library only,
       # so a stock Python image. The key is auth2api's, copied into this namespace by the Bitwarden sync
-      # (ansible/playbook.yml: eie-search-credentials); without it the desk answers by words alone. No
+      # (kubernetes/secrets.toml: eie-search-credentials); without it the desk answers by words alone. No
       # readiness probe: the desk is a guest in the pod, and a desk that fails must not take the paper
       # down with it.
       - op: add

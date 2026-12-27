@@ -48,7 +48,7 @@ admin:
   # two must never be separated: no Google client + no tinyauth would mean the
   # header is believed and anyone can set it.
   #
-  # The Secret comes from Bitwarden via ansible/playbook.yml, from the SAME
+  # The Secret comes from Bitwarden (kubernetes/secrets.toml), from the SAME
   # Google client tinyauth signs people in with -- one OAuth client may carry
   # several authorised redirect URIs, so itineris only needed its own adding.
   # Reusing the client does NOT reuse tinyauth's whitelist: who may sign in
@@ -91,7 +91,7 @@ nodeSelector:
   node-role.kubernetes.io/control-plane: "true"
 
 # Google Maps as the map. The browser key comes from the Secret the Bitwarden
-# sync creates (see ansible/playbook.yml, item itineris/google_maps_api_key),
+# sync creates (kubernetes/secrets.toml, item itineris/google_maps_api_key),
 # never from this file: this repo is public. Until the Secret exists the site
 # draws MapLibre; the next deploy after it lands switches to Google Maps.
 googleMaps:

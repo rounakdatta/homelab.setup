@@ -1,25 +1,20 @@
 ---
-# Root kustomization file
-# This is the entry point for deploying all services
-# Deploy order: namespaces → external-secrets → infrastructure → databases → apps
+# Everything that runs on the cluster. .github/scripts/deploy.py applies it.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  # 1. Create namespaces first
   - namespaces.yaml
 
-  # 2. Setup infrastructure (cert-manager, ingress)
+  # certificates, volumes, backups, image updates
   - infrastructure/
 
-  # 3. Deploy databases
   - databases/
 
-  # 4. Deploy applications
   - apps/
 
-  # 5. Deploy tinyauth (replaces authelia; serves auth.taptappers.club)
+  # sign-in for the apps that have none of their own (auth.taptappers.club)
   - tinyauth/
 
-  # 6. Deploy static sites (Hugo)
+  # the static sites, in a namespace of their own
   - apps/hugo-sites/

@@ -3,7 +3,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 # Keel install is rendered from the upstream Helm chart at deploy time.
-# Requires `kubectl kustomize --enable-helm` (see .github/workflows/deploy-stuff.yml).
+# Requires `kubectl kustomize --enable-helm` (see .github/scripts/deploy.py).
 #
 # Chart 1.0.5 ships app v0.19.1 — pinned to match the previously-running image.
 helmCharts:

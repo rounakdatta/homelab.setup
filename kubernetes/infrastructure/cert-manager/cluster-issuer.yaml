@@ -9,7 +9,7 @@
 # same for a tailnet-only host and a public one, and nothing needs port 80.
 #
 # The token (Secret cloudflare-api-token, synced from the Bitwarden item
-# cloudflare/dns_api_token by ansible/playbook.yml) needs Zone:DNS:Edit and
+# cloudflare/dns_api_token, see kubernetes/secrets.toml) needs Zone:DNS:Edit and
 # Zone:Zone:Read on every zone a certificate names -- today taptappers.club and
 # itineris.world. It can rewrite those zones, so scope it to them and nothing
 # else. A ClusterIssuer reads it from cert-manager's own namespace.

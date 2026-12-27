@@ -16,7 +16,7 @@ namespace: velero
 #   - velero-ui (otwld/velero-ui)         the web dashboard
 # `includeCRDs: true` on velero pulls in the velero CRDs from the chart's
 # bundled crds/ directory so version bumps stay fully hands-off.
-# Requires `kustomize build --enable-helm` (see .github/workflows/deploy-stuff.yml).
+# Requires `kustomize build --enable-helm` (see .github/scripts/deploy.py).
 helmCharts:
   - name: velero
     repo: https://vmware-tanzu.github.io/helm-charts

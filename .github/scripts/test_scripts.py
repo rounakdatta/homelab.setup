@@ -126,5 +126,35 @@ class Deploy(Fakes):
         self.assertEqual([words for words, _ in asked if words.startswith("kubectl")], [])
 
 
+class Charts(Fakes):
+    # What kustomize does with a chart it lacks: fetches it next to the kustomization that names it.
+    KUSTOMIZE = "#!/bin/sh\nmkdir -p kubernetes/app/charts/demo-2.0/demo && echo new > kubernetes/app/charts/demo-2.0/demo/Chart.yaml\n"
+
+    def setUp(self):
+        super().setUp()
+        for folder in (".github/scripts", "kubernetes/app/charts/demo-1.0/demo"):
+            (self.at / folder).mkdir(parents=True)
+        (self.at / ".github/scripts/charts-lock.py").write_text((HERE / "charts-lock.py").read_text())
+        (self.at / "kubernetes/app/charts/demo-1.0/demo/Chart.yaml").write_text("old\n")
+        (self.at / "kubernetes/app/kustomization.yaml").write_text("helmCharts:\n  - name: demo\n    repo: https://example.com\n    version: '2.0'\n")
+        (self.at / "kustomize").write_text(self.KUSTOMIZE)
+
+    def lock(self, how):
+        return subprocess.run([sys.executable, self.at / ".github/scripts/charts-lock.py", how], capture_output=True, text=True,
+                              cwd=self.at, env={**os.environ, "PATH": f"{self.at}:{os.environ['PATH']}"})
+
+    def test_a_new_version_replaces_the_old_one(self):
+        self.assertEqual(self.lock("--write").returncode, 0)
+        self.assertEqual([p.name for p in (self.at / "kubernetes/app/charts").iterdir()], ["demo-2.0"])
+        self.assertEqual(self.lock("--check").returncode, 0)
+
+    def test_a_chart_altered_by_hand_is_noticed(self):
+        self.lock("--write")
+        (self.at / "kubernetes/app/charts/demo-2.0/demo/Chart.yaml").write_text("altered\n")
+        done = self.lock("--check")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("contents changed", done.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

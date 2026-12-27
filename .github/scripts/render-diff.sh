@@ -15,7 +15,7 @@ wait $!
 # A chart whose version moved without its files was fetched just now, and would be on every deploy.
 if [ -n "$(git status --porcelain -- kubernetes/)" ]; then
   git status --short -- kubernetes/ | head
-  echo "::error::a chart is not vendored: run 'kustomize build --enable-helm kubernetes/', commit kubernetes/**/charts/ and refresh the lock (charts-lock.py --write)"
+  echo "::error::a chart is not in the tree: run 'make charts' and commit the result"
   exit 1
 fi
 

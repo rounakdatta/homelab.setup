@@ -1,7 +1,6 @@
 # Provenance for the vendored Helm charts under kubernetes/**/charts/.
 #
-# GENERATED -- do not edit by hand. Regenerate with:
-#   python3 .github/scripts/charts-lock.py --write
+# GENERATED -- do not edit by hand. Regenerate with `make charts`.
 #
 # `sha256` is a content hash of the vendored directory, not an upstream
 # digest: it answers "has this tree been altered since it was vendored?",

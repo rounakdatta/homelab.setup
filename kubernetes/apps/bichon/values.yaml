@@ -144,7 +144,7 @@ persistence:
     storageClass: local-path
     globalMounts:
       - path: /data
-  # bichon-credentials, from Bitwarden via ansible/playbook.yml. Group-readable,
+  # bichon-credentials, from Bitwarden (kubernetes/secrets.toml). Group-readable,
   # so the pod's user can read it (fsGroup). The key is named, so a Secret that
   # lacks it fails the mount rather than starting Bichon without its key.
   secrets:

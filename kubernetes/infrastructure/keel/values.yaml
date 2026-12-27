@@ -18,9 +18,9 @@ polling:
 notificationLevel: info
 
 # Don't have the chart create its own Secret; envFrom the existing
-# keel-credentials Secret (synced from Bitwarden via Ansible).
+# keel-credentials Secret (synced from Bitwarden).
 # The Secret's keys must match the env var names Keel reads —
-# BASIC_AUTH_USER and BASIC_AUTH_PASSWORD (handled in ansible/playbook.yml).
+# BASIC_AUTH_USER and BASIC_AUTH_PASSWORD (kubernetes/secrets.toml).
 secret:
   create: false
   name: keel-credentials

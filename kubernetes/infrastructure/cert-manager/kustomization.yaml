@@ -4,7 +4,7 @@ kind: Kustomization
 
 # cert-manager install + CRDs are rendered from the upstream Helm chart at deploy time.
 # `crds.enabled: true` (in values.yaml) bundles CRDs so version bumps stay hands-off.
-# Requires `kubectl kustomize --enable-helm` (see .github/workflows/deploy-stuff.yml).
+# Requires `kubectl kustomize --enable-helm` (see .github/scripts/deploy.py).
 helmCharts:
   - name: cert-manager
     repo: https://charts.jetstack.io

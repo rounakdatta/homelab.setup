@@ -1,13 +1,12 @@
 ---
-# Memory and CPU tuning for the control-plane host: 6 CPUs, 16 GB, no disk
-# swap, running k3s (API server + etcd) beside every app. Every task takes
-# effect live, restarts neither k3s nor any pod, and is idempotent. That makes
-# it safe to run at any time, and on a fresh machine it runs before k3s is
-# installed.
+# Memory and CPU tuning for machines of 16 GB without a disk swap that run k3s
+# beside every app. Every task takes effect live, restarts neither k3s nor any
+# pod, and is idempotent. That makes it safe to run at any time, and on a fresh
+# machine it runs before k3s is installed.
 #
-# Why (2026-09-29): with CPU pressure at 70-90% the node had no headroom. k3s
-# crash-looped with "apiserver panic: context deadline exceeded" (etcd
-# starved) and the host rebooted. The facts behind each number are in the
+# Why (2026-09-29): with CPU pressure at 70-90% the control plane had no
+# headroom. k3s crash-looped with "apiserver panic: context deadline exceeded"
+# (etcd starved) and the host rebooted. The facts behind each number are in the
 # "memory plan" sections of cluster-status.yml's node doctor.
 
 # Compressed swap in RAM. The kernel moves only cold anonymous pages there

@@ -7,14 +7,8 @@ namespace: apps
 # LeZeppLean: the server behind the T-Rex 3 lyrics app (rounakdatta/le-zepp-lean,
 # private).
 #
-# Bumping is two lines AND a re-render, as for zepp-life-mcp: `version` here and
-# `image.tag` in values.yaml, then (the chart package is private, so log in first)
-#
-#   gh auth token | helm registry login ghcr.io -u <user> --password-stdin
-#   kustomize build --enable-helm kubernetes/apps/lezepplean >/dev/null
-#   git rm -r kubernetes/apps/lezepplean/charts/lezepplean-<old>/
-#   git add kubernetes/apps/lezepplean/charts/lezepplean-<new>/
-#   python3 .github/scripts/charts-lock.py --write
+# To move to another version: `version` here and `image.tag` in values.yaml, then `make charts`.
+# The chart is private, so first: gh auth token | helm registry login ghcr.io -u <user> --password-stdin
 helmCharts:
   - name: lezepplean
     repo: oci://ghcr.io/rounakdatta/charts

@@ -43,7 +43,7 @@ jobs:
         run: .github/scripts/sync-secrets.py
 
       - name: Apply kubernetes/
-        run: .github/scripts/deploy.sh
+        run: .github/scripts/deploy.py
 
       - name: Pods that are not running
         run: kubectl get pods -A | grep -vE ' (Running|Completed) ' || true
