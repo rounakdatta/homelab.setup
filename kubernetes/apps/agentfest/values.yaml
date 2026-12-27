@@ -87,6 +87,28 @@ resources:
     cpu: "3"
     memory: 10Gi
 
+# Nothing waits for this pod to be ready, and each look takes the machine most of a second of CPU,
+# so once a minute will do.
+readinessProbe:
+  periodSeconds: 60
+
+# More hands on other machines, for heavy commands: `offload npm test` in a chat runs there and
+# brings back what it changed (dotfiles, configs/offload). They hold no secrets and no logins.
+# Rishra gets one when its machine is back: it has no provider to hold it back, but it cannot cool
+# more than two busy cores.
+workers:
+  machines:
+    - name: paris
+      nodeSelector:
+        homelab.setup/city: paris
+  # Public halves of two keys: of the one in festie-secrets, which logs in, and (in dotfiles,
+  # programs.offload.hostKey) of the one in agentfest-worker, by which offload knows a worker.
+  authorizedKey: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC+gpdM1VyHks14TQ0mhZG8cCN0yoMooRj0Gu6TmnE/Eq3N0Z3UUOTT6SZjFZNnu4HSFBwh3BjfRTxYJxv4CTvN+4NIinIE/FlSAWm6YAq7fPdsUaBJmsM4vBbcABg0kpM351P5zhXYmmh8Z3RN9l8e9/nfOz/ARWZaC8uAGjiUWH4vvWtueGAqLPdqsc7HAgTCO/ojfWENAFbZSWRa35z9/2306pQEuLr0S65fmLKWR8S8kq61Dbqgp3VlfuUUJTr3wkuD4/nm3MDYOrfeaia40Us8GmAk5i6JUWCn8Jq43tFrqaEA+w+xXWZZvMoDMZz7a8CbxZcRkJMu8L1P3GMR"
+  existingSecret: agentfest-worker
+  # Nothing there is worth a backup: copies of projects, gone with the pod.
+  podAnnotations:
+    backup.velero.io/backup-volumes-excludes: "home,tmp,dshm"
+
 # dshm cannot outlive the pod, and home is regenerable state whose durable parts live
 # elsewhere, so neither belongs in the nightly backup. ndots:1 because every
 # external lookup otherwise walks five search domains first.
