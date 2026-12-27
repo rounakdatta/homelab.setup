@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# How is this machine? Memory, disk, k3s and what weighs on them. Reads only, and needs no API
+# How is the control plane? Memory, disk, k3s and what weighs on them. Reads only, and needs no API
 # server: when that is what is failing, this is what can still say why.
 #   ssh control bash -s < .github/scripts/node-doctor.sh
 # The log it lands in is public: never print a listening port, a package's version or an address.
 set -u
 part() { printf '\n== %s\n' "$1"; }
-unit=k3s
-systemctl cat k3s > /dev/null 2>&1 || unit=k3s-agent
 kc() { timeout 20 k3s kubectl "$@" 2> /dev/null; }
 
 part "load, and the share of time something waited for CPU, disk or memory"
@@ -20,9 +18,9 @@ grep -E 'SReclaimable|SUnreclaim|PageTables|Committed_AS' /proc/meminfo
 swapon --show
 sysctl vm.swappiness vm.page-cluster vm.watermark_scale_factor vm.overcommit_memory
 
-part "$unit"
-systemctl show "$unit" -p ActiveState -p NRestarts -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryPeak -p CPUWeight
-[ "$unit" != k3s ] || curl -s --max-time 5 http://127.0.0.1:2381/metrics | awk '
+part k3s
+systemctl show k3s -p ActiveState -p NRestarts -p ActiveEnterTimestamp -p MemoryCurrent -p MemoryPeak -p CPUWeight
+curl -s --max-time 5 http://127.0.0.1:2381/metrics | awk '
   /^etcd_disk_(wal_fsync|backend_commit)_duration_seconds_(sum|count)/ { v[$1] = $2 }
   END { for (k in v) if (k ~ /_sum$/) { c = k; sub(/_sum$/, "_count", c); if (v[c] > 0) printf "%s: %.1f ms on average\n", substr(k, 1, length(k) - 21), 1000 * v[k] / v[c] } }'
 grep -hvE '^\s*(#|$)|token|secret|password|key|nameserver' /etc/rancher/k3s/config.yaml /etc/rancher/k3s/config.yaml.d/*.yaml 2> /dev/null
@@ -30,10 +28,10 @@ kc get --raw "/api/v1/nodes/$(hostname)/proxy/configz" |
   jq -c '.kubeletconfig | {memorySwap, systemReserved, kubeReserved, evictionHard, singleProcessOOMKill, shutdownGracePeriod}'
 
 part "why it last exited (3 hours)"
-journalctl -u "$unit" --since '-3 hours' --no-pager | grep -B4 -E 'service: (Main process exited|Failed with result|Scheduled restart)' | grep -vE 'request stats|took too long' | tail -n 30
+journalctl -u k3s --since '-3 hours' --no-pager | grep -B4 -E 'service: (Main process exited|Failed with result|Scheduled restart)' | grep -vE 'request stats|took too long' | tail -n 30
 
 part "its errors (2 hours)"
-journalctl -u "$unit" --since '-2 hours' --no-pager | grep -iE 'panic|fatal|oom|out of memory|failed to|timed out|leader|etcd|database|certificate' | tail -n 40
+journalctl -u k3s --since '-2 hours' --no-pager | grep -iE 'panic|fatal|oom|out of memory|failed to|timed out|leader|etcd|database|certificate' | tail -n 40
 
 part "processes the kernel killed for memory"
 dmesg -T | grep -iE 'oom|out of memory|killed process' | tail -n 12
@@ -49,7 +47,7 @@ join <(echo "$before") <(io) | awk '$3 > $2 { printf "%d %s\n", ($3 - $2) / 1048
   while read -r mb pid; do echo "$mb  $(tr '\0' ' ' < "/proc/$pid/cmdline" | cut -c1-90)"; done
 
 part "limits and weights of the pods and the host's services"
-for c in kubepods.slice system.slice "system.slice/$unit.service" user.slice; do
+for c in kubepods.slice system.slice system.slice/k3s.service user.slice; do
   d=/sys/fs/cgroup/$c
   [ ! -d "$d" ] || echo "$c: $(($(cat "$d/memory.current") >> 20)) MB, limit $(cat "$d/memory.max"), swap limit $(cat "$d/memory.swap.max"), CPU weight $(cat "$d/cpu.weight")"
 done

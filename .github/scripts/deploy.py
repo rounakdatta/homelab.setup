@@ -27,6 +27,7 @@ FIRST = ("Namespace", "CustomResourceDefinition", "StorageClass")
 FIXED = {
     **dict.fromkeys(("Deployment", "StatefulSet", "DaemonSet"), lambda o: o["spec"]["selector"].get("matchLabels")),
     **dict.fromkeys(("RoleBinding", "ClusterRoleBinding"), lambda o: (o["roleRef"]["kind"], o["roleRef"]["name"])),
+    "StorageClass": lambda o: o.get("reclaimPolicy"),
 }
 
 
@@ -84,7 +85,7 @@ def main():
     if not (apply(first) & apply(rest)):
         # On a new cluster what depends on a CRD in this same manifest fails the first time.
         print("not all went in, so once more")
-        kubectl("wait", "--for=condition=Established", "crd", "--all", "--timeout=60s")
+        subprocess.run(["kubectl", "wait", "--for=condition=Established", "crd", "--all", "--timeout=60s"])
         if not apply(texts):
             sys.exit("::error::some objects could not be applied")
 

@@ -15,7 +15,6 @@ control:
       ansible_host: "{{ lookup('env', 'CONTROL_MACHINE_NAME') }}"
       region: singapore
       city: singapore
-      public_address: true
 
 worker:
   hosts:

@@ -106,6 +106,11 @@ class Deploy(Fakes):
         _, asked = self.deploy()
         self.assertEqual([words for words, _ in asked if "delete" in words], ["kubectl delete Deployment moved -n apps"])
 
+    def test_a_storage_class_cannot_change_either(self):
+        drawn, live = ({"apiVersion": "storage.k8s.io/v1", "kind": "StorageClass", "metadata": {"name": "disk"}, "reclaimPolicy": p} for p in ("Retain", "Delete"))
+        _, asked = self.deploy(objects=[drawn], **{"kubectl get Deployment": [0, json.dumps({"items": [live]})]})
+        self.assertEqual([words for words, _ in asked if "delete" in words], ["kubectl delete StorageClass disk"])
+
     def test_every_volume_is_kept(self):
         _, asked = self.deploy()
         self.assertEqual([words.split()[:4] for words, _ in asked if "patch" in words], [["kubectl", "patch", "pv", "loose"]])
@@ -115,7 +120,7 @@ class Deploy(Fakes):
         self.assertEqual([words for words, _ in asked if words.startswith("kubectl") and " get " not in words and "--dry-run=server" not in words], [])
 
     def test_what_fails_is_tried_once_more_and_then_fails_the_run(self):
-        done, asked = self.deploy(**{"kubectl apply": [1, "no such kind"]})
+        done, asked = self.deploy(**{"kubectl apply": [1, "no such kind"], "kubectl wait": [1, "timed out"]})
         self.assertEqual(done.returncode, 1)
         self.assertIn("no such kind", done.stderr)
         self.assertEqual(sum(words.startswith("kubectl apply") for words, _ in asked), 1 + 8 + 8)

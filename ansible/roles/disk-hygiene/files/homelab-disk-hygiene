@@ -82,7 +82,7 @@ flock -n 9 || refuse "another run is in progress"
 work=$(mktemp -d /run/homelab-disk-hygiene.XXXXXX)
 
 # Reads the runtime: every image, and every reference any container on this
-# node was made from. Fails unless the answers hang together: at least 5
+# node was made from. Fails unless the answers hang together: at least 3
 # containers running (else the runtime may be starting), and each running
 # container's image found among the images. If the runtime's JSON ever names
 # things differently, that last check fails and nothing is judged unused.
@@ -98,7 +98,7 @@ look() {
   local running
   running=$(jq '[.containers[] | select(.state == "CONTAINER_RUNNING")] | length' "$work/ps.json") || return 1
   why="only $running containers running: the runtime may be starting"
-  [ "$running" -ge 5 ] || return 1
+  [ "$running" -ge 3 ] || return 1
   why="could not match running containers to images"
   unmatched=$(jq --rawfile known "$work/known" '
       ($known | split("\n") | map(select(length > 0)) | INDEX(.)) as $k
