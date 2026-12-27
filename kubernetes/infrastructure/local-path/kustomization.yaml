@@ -1,0 +1,14 @@
+---
+# The provisioner behind every volume here: a folder on the disk of the node the
+# pod first runs on. k3s brings its own copy of it, whose StorageClass deletes a
+# volume's data with its claim, and k3s puts that copy back whenever it differs.
+# So the k3s role tells it to leave this one alone (local-storage.yaml.skip), and
+# this is k3s's manifest for the release in ansible/group_vars/all.yml with one
+# difference: reclaimPolicy is Retain.
+#
+# After a k3s upgrade, take its manifests/local-storage.yaml again.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - local-storage.yaml
