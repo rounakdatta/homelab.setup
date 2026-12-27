@@ -340,6 +340,14 @@ checks:
     for: 10m
     http: {url: "https://synt.taptappers.club/", expect_status: [401]}
 
+  # The same for synt's own login, asked for behind that door.
+  - id: door-synt-login
+    name: synt asks for its password
+    group: doors
+    every: 5m
+    for: 10m
+    http: {url: "http://synt.apps.svc.cluster.local:8080/api/stats", expect_status: [401]}
+
   # The public door: Tower of HN's Cloudflare tunnel (apps/cloudflared, two
   # connectors). It dials out and has no Service, so it is read from the API:
   # a connector is ready only while it holds a connection to Cloudflare's edge

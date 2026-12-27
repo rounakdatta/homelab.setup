@@ -84,6 +84,12 @@ spec:
                 # Log times in IST (POSIX form: musl has no zoneinfo here).
                 - name: TZ
                   value: IST-5:30
+                # Writes to the archive, and reads nothing in it.
+                - name: SYNT_IMPORT_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: synt-credentials
+                      key: import-key
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
