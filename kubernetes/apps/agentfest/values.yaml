@@ -54,6 +54,11 @@ paseo:
 service:
   enabled: false
 
+# Nothing waits for this pod to be ready, and each look takes the machine most of a
+# second of CPU, so once a minute will do.
+readinessProbe:
+  periodSeconds: 60
+
 persistence:
   enabled: true
   # Advisory only: local-path does not enforce quotas. It is also node-local,

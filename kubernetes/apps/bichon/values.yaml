@@ -74,38 +74,29 @@ controllers:
             protocol: TCP
         # Exec probes, with the curl the image ships for its own healthcheck:
         # in this cluster the NetworkPolicy filters the kubelet's HTTP probes
-        # too (see cloudflared). /healthz answers whenever the process does;
-        # /api/status answers 503 while the server sits in maintenance mode.
+        # too (see cloudflared). Few of them: as telly's.
         probes:
           startup:
             enabled: true
             custom: true
             spec:
-              exec:
+              exec: &alive
                 command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/healthz"]
               periodSeconds: 10
               timeoutSeconds: 8
               # Opening a large archive (index, blob store, WAL replay) can take
-              # minutes; the probes below start only after this passes.
+              # minutes; the liveness probe starts only after this passes.
               failureThreshold: 60
           liveness:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/healthz"]
+              exec: *alive
               periodSeconds: 60
               timeoutSeconds: 8
               failureThreshold: 5
           readiness:
-            enabled: true
-            custom: true
-            spec:
-              exec:
-                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/api/status"]
-              periodSeconds: 30
-              timeoutSeconds: 8
-              failureThreshold: 3
+            enabled: false
         securityContext:
           allowPrivilegeEscalation: false
           # Bichon writes only under BICHON_ROOT_DIR, scratch space included.

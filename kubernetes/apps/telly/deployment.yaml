@@ -92,16 +92,19 @@ spec:
         - containerPort: 8080
           name: http
         # exec, not httpGet: the NetworkPolicy admits only Traefik and agentfest, and a probe from inside the
-        # container needs no exception.
+        # container needs no exception. Few of them, as each takes the machine most of a second of CPU: one to
+        # know when telly is up, and one a minute in case it hangs. None for readiness: there is one pod, so
+        # taking a slow one out of its Service helps nobody.
         # The probe runs inside this container's CPU share (a 10m request) on the busiest node, so it is kept
         # light: Python with only `socket` (-S skips site) costs ~40 ms of CPU, where importing urllib.request
         # cost ~200 ms. At twelve a minute those outgrew the share whenever the node was starved, timed out,
         # and took telly out of its Service and restarted it (400 restarts in 8 days, nothing wrong in telly).
-        readinessProbe:
+        startupProbe:
           exec:
             command: ["python", "-S", "-c", 'import socket; s = socket.create_connection(("127.0.0.1", 8080), 8); s.sendall(b"GET /livez HTTP/1.0\r\n\r\n"); assert s.recv(64).split(b" ")[1] == b"200"']
-          periodSeconds: 30
+          periodSeconds: 10
           timeoutSeconds: 10
+          failureThreshold: 60
         # A hang must last five minutes before a restart.
         livenessProbe:
           exec:
@@ -147,11 +150,12 @@ spec:
         ports:
         - containerPort: 8081
           name: admin
-        readinessProbe:
+        startupProbe:
           exec:
             command: ["python", "-S", "-c", 'import socket; s = socket.create_connection(("127.0.0.1", 8081), 8); s.sendall(b"GET /livez HTTP/1.0\r\n\r\n"); assert s.recv(64).split(b" ")[1] == b"200"']
-          periodSeconds: 30
+          periodSeconds: 10
           timeoutSeconds: 10
+          failureThreshold: 60
         # A hang must last five minutes before a restart.
         livenessProbe:
           exec:

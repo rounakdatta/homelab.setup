@@ -60,18 +60,16 @@ spec:
         livenessProbe:
           tcpSocket:
             port: 6379
-          initialDelaySeconds: 30
           periodSeconds: 20
           timeoutSeconds: 5
           failureThreshold: 6
-        readinessProbe:
+        # Only until it is up, as postgres's.
+        startupProbe:
           exec:
-            command:
-              - redis-cli
-              - ping
-          initialDelaySeconds: 5
-          periodSeconds: 15
+            command: ["redis-cli", "ping"]
+          periodSeconds: 5
           timeoutSeconds: 5
+          failureThreshold: 720
       volumes:
       - name: redis-data
         persistentVolumeClaim:

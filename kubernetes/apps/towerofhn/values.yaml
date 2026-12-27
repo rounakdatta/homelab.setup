@@ -144,27 +144,26 @@ controllers:
           - name: edge
             containerPort: 8790
             protocol: TCP
-        # Exec probes: the NetworkPolicy admits only Traefik and agentfest, as telly's.
+        # Exec probes, and few: as telly's (apps/telly/deployment.yaml).
         probes:
+          startup:
+            enabled: true
+            custom: true
+            spec:
+              exec: &alive
+                command: ["node", "-e", "fetch('http://127.0.0.1:8787/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+              periodSeconds: 5
+              timeoutSeconds: 10
+              failureThreshold: 60
           liveness:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["node", "-e", "fetch('http://127.0.0.1:8787/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-              periodSeconds: 30
-              timeoutSeconds: 10
-              failureThreshold: 4
-          readiness:
-            enabled: true
-            custom: true
-            spec:
-              exec:
-                command: ["node", "-e", "fetch('http://127.0.0.1:8787/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-              periodSeconds: 20
+              exec: *alive
+              periodSeconds: 60
               timeoutSeconds: 10
               failureThreshold: 3
-          startup:
+          readiness:
             enabled: false
         securityContext:
           allowPrivilegeEscalation: false
@@ -293,11 +292,12 @@ controllers:
           capabilities:
             drop:
               - ALL
-        # No CPU request or limit: the lanes use whatever the node isn't using, and
-        # give way at once to everything else on it (frigate, Home Assistant, the
-        # phones), which all ask for CPU. Memory: ~530 MB a lane.
+        # Somebody may be waiting for a voice, so when Paris is short of CPU the lanes come
+        # before agentfest's worker there (250m), which only builds. No limit: they may use
+        # whatever is idle. Memory: ~530 MB a lane.
         resources:
           requests:
+            cpu: 500m
             memory: 1Gi
           limits:
             memory: 3Gi
