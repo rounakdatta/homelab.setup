@@ -1,17 +1,8 @@
 ---
 # applet's cloud phones are redroid: Android running on the host kernel, which
-# needs the `binder` module with Android's device nodes. Ubuntu ships it in
-# linux-modules-extra, which a minimal install may lack, so that comes first.
-# Dependency-free (apt, plain commands, two config files) and idempotent: the
-# modprobe only runs when the module isn't already loaded. No reboot, no k3s
-# restart. Modern kernels need no ashmem — redroid uses memfd instead.
-
-- name: Install linux-modules-extra for the running kernel (provides binder_linux)
-  ansible.builtin.apt:
-    name: "linux-modules-extra-{{ ansible_facts.kernel }}"
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
+# needs the `binder` module (node-tuning installs it) with Android's device nodes.
+# It is loaded only when it isn't already. No reboot, no k3s restart. Modern
+# kernels need no ashmem: redroid uses memfd instead.
 
 - name: Check whether binder_linux is already loaded
   ansible.builtin.command: grep -q '^binder_linux' /proc/modules

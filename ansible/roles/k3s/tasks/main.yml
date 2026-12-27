@@ -32,17 +32,16 @@
   failed_when: "k3s_name_servers.stdout is not search(': [0-9]')"
   no_log: true
 
-- name: Folder for the settings
-  ansible.builtin.file:
-    path: /etc/homelab/k3s/new
-    state: directory
-    mode: "0700"
+- name: An empty folder for the settings
+  ansible.builtin.shell: rm -rf /etc/homelab/k3s/new && mkdir -p /etc/homelab/k3s/new
+  changed_when: false
 
 - name: The settings, not in use yet
   ansible.builtin.template:
     src: "{{ item }}"
     dest: /etc/homelab/k3s/new/{{ item | basename }}
     mode: "0644"
+  changed_when: false
   loop: "{{ query('fileglob', role_path ~ '/templates/*') }}"
   loop_control:
     label: "{{ item | basename }}"
@@ -54,12 +53,11 @@
     dest: /usr/local/sbin/homelab-k3s-settings
     mode: "0755"
 
-# In a unit of its own, so that it finishes even if this connection breaks. One machine at a time.
+# In a unit of its own, so that it finishes even if this connection breaks.
 - name: Put them in use (restarts k3s if they changed)
   ansible.builtin.command: systemd-run --collect --quiet --wait --pipe --unit=homelab-k3s-settings /usr/local/sbin/homelab-k3s-settings {{ k3s_unit }}
   register: k3s_settings
   changed_when: "'unchanged' not in k3s_settings.stdout"
-  throttle: 1
 
 - name: The control plane's part
   ansible.builtin.import_tasks: server.yml

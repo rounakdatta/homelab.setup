@@ -37,6 +37,7 @@ is "it is in use" "$(live .systemReserved.memory)" 700Mi
 is "one restart" "$(starts)" 2
 
 echo "== one it cannot start with"
-! play -e '{"kubelet_reserved": {"system": {"memory": "nonsense"}, "kube": {}}}' || { echo "NOT ok: it passed"; exit 1; }
+! play -e '{"kubelet_reserved": {"system": {"memory": "nonsense"}, "kube": {}}}' > /tmp/undone || { echo "NOT ok: it passed"; exit 1; }
+grep -o "k3s did not come back with the new settings, so it has the old ones again" /tmp/undone | head -n 1 | grep . || { cat /tmp/undone; exit 1; }
 is "the one before is back" "$(live .systemReserved.memory)" 700Mi
 is "and it runs" "$(systemctl is-active k3s)" active

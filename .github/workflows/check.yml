@@ -40,7 +40,7 @@ jobs:
       - name: Workflows, and that every script they name is there
         run: |
           .github/scripts/install-tools.sh actionlint
-          ~/.local/bin/actionlint
+          ~/.local/bin/actionlint -ignore 'unexpected key "queue" for "concurrency"'  # (it does not know this one yet)
           grep -rhoE '\.github/scripts/[a-z-]+\.(sh|py)' .github/workflows .github/actions Makefile | sort -u | xargs ls
 
       - name: Tests

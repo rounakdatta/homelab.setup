@@ -10,7 +10,7 @@ v() { kubectl -n velero "$@"; }
 drill() { kubectl -n velero-drill "$@"; }
 
 clean_up() { kubectl delete namespace velero-drill --ignore-not-found --timeout=180s; }
-trap 'clean_up; v delete restore "$name" --ignore-not-found' EXIT
+trap 'clean_up || true; v delete restore "$name" --ignore-not-found' EXIT
 
 ended() {  # waits up to 15 minutes for a backup or restore, and says how it ended
   local phase=

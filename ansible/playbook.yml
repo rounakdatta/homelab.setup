@@ -6,11 +6,14 @@
 #   make infra tags=node-tuning limit=vizerizz    one role, one machine
 #
 # A second run changes nothing. A new machine first needs Tailscale (README, "A new machine").
+#
+# The control plane has a play of its own, so that a run that fails there ends there: a worker
+# restarted while its server is away does not come back.
 
-- name: The machines
-  hosts: all
-  environment: {NEEDRESTART_SUSPEND: "1"}  # installing a package must not restart services on the way
-  pre_tasks:
+- name: The control plane
+  hosts: control
+  environment: &quietly {NEEDRESTART_SUSPEND: "1"}  # installing a package must not restart services on the way
+  pre_tasks: &address
     # no_log, here and wherever an address could show: the Actions logs of this repository are public.
     - name: Its address on the tailnet
       ansible.builtin.command: tailscale ip -4
@@ -24,13 +27,23 @@
         host_tailscale_ip: "{{ tailscale_ip.stdout }}"
       no_log: true
       tags: always
-
   roles:
     - {role: node-tuning, tags: node-tuning}  # swap in RAM, inotify limits, k3s before pods on a busy CPU
     - {role: disk-hygiene, tags: disk-hygiene}  # container images nobody uses go, daily
     - {role: tailscale-link, tags: tailscale-link}  # k3s follows tailscaled; an MTU with room for the pods
+    - {role: k3s, tags: k3s}
+    - {role: traefik, tags: traefik}  # its two doors: the internet's and the tailnet's
+    - {role: edge-firewall, tags: edge-firewall}  # the internet reaches only what is public on purpose
+    - {role: ssh-keys-only, tags: ssh-keys-only}
+
+- name: The workers
+  hosts: worker
+  environment: *quietly
+  pre_tasks: *address
+  roles:
+    - {role: node-tuning, tags: node-tuning}
+    - {role: disk-hygiene, tags: disk-hygiene}
+    - {role: tailscale-link, tags: tailscale-link}
     - {role: binder, tags: binder, when: binder | default(false)}  # Android's kernel module, for the phones
     - {role: k3s, tags: k3s}
-    - {role: traefik, tags: traefik, when: "'control' in group_names"}  # its two doors: the internet's and the tailnet's
-    - {role: edge-firewall, tags: edge-firewall, when: public_address | default(false)}  # the internet reaches only what is public on purpose
-    - {role: ssh-keys-only, tags: ssh-keys-only, when: "'control' in group_names"}
+    - {role: edge-firewall, tags: edge-firewall, when: public_address | default(false)}

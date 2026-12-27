@@ -28,10 +28,15 @@
   no_log: true
 
 # An agent keeps the address it was installed with. One still named a control plane that had moved,
-# and found the real one only through the list it had saved. Used from its next start on.
+# and found the real one only through the list it had saved.
 - name: Where the control plane is now
   ansible.builtin.lineinfile:
     path: /etc/systemd/system/k3s-agent.service.env
     regexp: '^K3S_URL='
     line: "K3S_URL='https://{{ k3s_server_ip.stdout }}:6443'"
+  register: k3s_server_url
   no_log: true
+
+- name: Go there
+  ansible.builtin.command: systemctl restart --no-block k3s-agent
+  when: k3s_server_url is changed

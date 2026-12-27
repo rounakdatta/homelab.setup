@@ -1,8 +1,9 @@
 # What the workflows do, from a laptop on the tailnet. `infra` and `secrets` read .env (see
-# .env.example); `deploy` and `plan` use the cluster kubectl points at: check that first.
+# .env.example). All but `infra` use the cluster kubectl points at, once it proves to be this one.
 
 SHELL := bash
 env = set -a && source .env && set +a
+ours = { kubectl get node kanmani > /dev/null || { echo "kubectl does not point at the homelab"; exit 1; }; }
 
 .PHONY: help infra secrets deploy plan charts
 
@@ -17,13 +18,13 @@ infra:
 	@$(env) && cd ansible && ansible-playbook playbook.yml --tags "$(or $(tags),all)" --limit "$(or $(limit),all)"
 
 secrets:
-	@$(env) && .github/scripts/sync-secrets.py
+	@$(ours) && $(env) && .github/scripts/sync-secrets.py
 
 deploy:
-	@.github/scripts/deploy.py
+	@$(ours) && .github/scripts/deploy.py
 
 plan:
-	@.github/scripts/deploy.py --dry-run
+	@$(ours) && .github/scripts/deploy.py --dry-run
 
 charts:
 	@.github/scripts/charts-lock.py --write
