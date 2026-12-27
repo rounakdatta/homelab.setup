@@ -11,9 +11,6 @@ resources:
   # cert-manager ClusterIssuers (for TLS certificates)
   - cert-manager/
 
-  # Ingress resources (for exposing services)
-  - ingress/
-
   # Velero backup system (Cloudflare R2)
   - velero/
 

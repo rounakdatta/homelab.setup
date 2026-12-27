@@ -4,8 +4,6 @@ kind: Kustomization
 
 namespace: apps
 
-# Render the upstream nextcloud Helm chart at deploy time. See values.yaml
-# for the full migration story (PVC reshape, image pin, externalDatabase).
 helmCharts:
   - name: nextcloud
     repo: https://nextcloud.github.io/helm/
@@ -18,7 +16,6 @@ resources:
   - main-pvc.yaml
   - obsidian-pvc.yaml
   - syncthing-status-service.yaml
-  - migrate-config-job.yaml
   - ingress.yaml
   - middleware.yaml
   - android-app-links.yaml

@@ -42,8 +42,8 @@ secrets.yaml
 
 # Helm charts are vendored, not ignored. `kustomize build --enable-helm`
 # inflates them into kubernetes/**/charts/ and they are committed, so a deploy
-# renders from the tree instead of fetching 17 charts from upstream on every
-# run. Re-render and commit the result whenever a chart `version:` changes.
+# renders from the tree instead of fetching them from upstream on every run.
+# After changing a chart's `version:`, run `make charts` and commit the result.
 #
 # Nothing above may apply inside a vendored chart. The rules for this repo's
 # own files match upstream chart contents too -- `secrets.yaml` alone dropped
