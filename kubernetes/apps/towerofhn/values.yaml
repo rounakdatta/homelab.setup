@@ -144,26 +144,28 @@ controllers:
           - name: edge
             containerPort: 8790
             protocol: TCP
-        # Exec probes, and few: as telly's (apps/telly/deployment.yaml).
         probes:
-          startup:
-            enabled: true
-            custom: true
-            spec:
-              exec: &alive
-                command: ["node", "-e", "fetch('http://127.0.0.1:8787/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
-              periodSeconds: 5
-              timeoutSeconds: 10
-              failureThreshold: 60
           liveness:
             enabled: true
             custom: true
             spec:
-              exec: *alive
-              periodSeconds: 60
+              httpGet:
+                path: /livez
+                port: http
+              periodSeconds: 30
+              timeoutSeconds: 10
+              failureThreshold: 4
+          readiness:
+            enabled: true
+            custom: true
+            spec:
+              httpGet:
+                path: /livez
+                port: http
+              periodSeconds: 20
               timeoutSeconds: 10
               failureThreshold: 3
-          readiness:
+          startup:
             enabled: false
         securityContext:
           allowPrivilegeEscalation: false
