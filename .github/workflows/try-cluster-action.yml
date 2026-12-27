@@ -9,27 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: .github/scripts/install-tools.sh helm kustomize bw
       - uses: ./.github/actions/cluster
         with:
           tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
           control: ${{ secrets.CONTROL_MACHINE_NAME }}
-      - run: .github/scripts/install-tools.sh helm kustomize bw
-      - run: |
-          t() { local s=$EPOCHREALTIME; "$@" > /tmp/out 2> /tmp/err; local rc=$?; printf '%-34s exit %s, %.1f s, %s lines out, %s lines err\n' "$name" $rc "$(echo "$EPOCHREALTIME - $s" | bc)" "$(wc -l < /tmp/out)" "$(wc -l < /tmp/err)"; }
-          name='one ssh command' t ssh control true
-          name='kubectl get namespaces' t kubectl get namespaces -o name
-          name='kubectl with odd quoting' t kubectl get pv -o jsonpath='{.items[?(@.spec.persistentVolumeReclaimPolicy!="Retain")].metadata.name}'
-          name='bw version' t bw --version
-          name='render' t kustomize build --enable-helm kubernetes/; cp /tmp/out /tmp/manifest.yaml
-          pip install --quiet pyyaml
-          python3 - <<'P'
-          import subprocess, sys, time, json, yaml
-          sys.path.insert(0, '.github/scripts')
-          t = time.time()
-          out = subprocess.run(["kubectl", "get", "Deployment,StatefulSet,DaemonSet,RoleBinding,ClusterRoleBinding", "-A", "-o", "json"], capture_output=True).stdout
-          print(f"get all workloads: {time.time()-t:.1f} s, {len(json.loads(out)['items'])} objects, {len(out)//1024} KB")
-          P
-          s=$EPOCHREALTIME; kubectl apply --dry-run=server -f - < /tmp/manifest.yaml > /tmp/out 2> /tmp/err; echo "dry run of the whole apply: exit $?, $(echo "$EPOCHREALTIME - $s" | bc) s"
-          sed -E 's/.* (created|configured|unchanged) \(server dry run\)/\1/' /tmp/out | sort | uniq -c
-          grep -E '(created|configured) ' /tmp/out | sed 's/ (server dry run)//' | head -40
-          cut -c1-300 /tmp/err | head -5
+      - run: python3 -c 'import yaml; print("yaml", yaml.__version__, hasattr(yaml, "CSafeLoader"))'; python3 --version
+      - run: time .github/scripts/deploy.py --dry-run

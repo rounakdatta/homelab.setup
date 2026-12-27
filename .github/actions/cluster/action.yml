@@ -1,5 +1,5 @@
 name: Reach the cluster
-description: Joins the tailnet as tag:ci, hides its addresses from this public log, and gives the job `ssh control` and kubectl
+description: Joins the tailnet as tag:ci, hides its addresses from this public log, and sets up `ssh control` and kubectl
 
 # The job needs `id-token: write`: GitHub vouches for the run to Tailscale, so no Tailscale key is
 # stored in this repository.
@@ -42,15 +42,7 @@ runs:
         END
         ssh -fN control
 
-        # kubectl runs on the control plane itself. It makes a request or two for every object, and
-        # from here each would cross the world. It also leaves the cluster's admin key where it is.
-        mkdir -p ~/.local/bin
-        cat > ~/.local/bin/kubectl <<'END'
-        #!/usr/bin/env bash
-        [[ " $* " == *" - "* ]] || exec < /dev/null
-        exec ssh control "k3s kubectl ${*@Q}"
-        END
-        chmod +x ~/.local/bin/kubectl
-        echo ~/.local/bin >> "$GITHUB_PATH"
-
-        PATH=~/.local/bin:$PATH .github/scripts/mask-addresses.sh
+        mkdir -p ~/.kube
+        ssh control cat /etc/rancher/k3s/k3s.yaml | sed "s|//127.0.0.1:|//$CONTROL:|" > ~/.kube/config || true
+        chmod 600 ~/.kube/config
+        .github/scripts/mask-addresses.sh
