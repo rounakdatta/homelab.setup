@@ -8,6 +8,17 @@
 # headroom. k3s crash-looped with "apiserver panic: context deadline exceeded"
 # (etcd starved) and the host rebooted. cluster-status.yml shows how it is now.
 
+# zram, and binder for the phones, are among a kernel's extra modules, and the
+# kernel of a small cloud image comes without. This installs them for the one that
+# runs now, and linux-image-generic brings them along with every later one: Paris
+# had a new kernel waiting for its next boot that lacked both.
+- name: The kernel's extra modules
+  ansible.builtin.apt:
+    name: ["linux-modules-extra-{{ ansible_facts.kernel }}", linux-image-generic]
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
 # Compressed swap in RAM. The kernel moves only cold anonymous pages there
 # (idle processes, data loaded once and never touched again), compressed about
 # 3:1 with zstd. Hot memory stays in RAM, and a burst finds free RAM instead of
@@ -35,9 +46,6 @@
 - name: Install the zram generator
   ansible.builtin.apt:
     name: systemd-zram-generator
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
 
 - name: Activate the zram swap device
   ansible.builtin.systemd:
