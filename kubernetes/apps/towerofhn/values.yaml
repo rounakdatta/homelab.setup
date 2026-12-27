@@ -292,12 +292,12 @@ controllers:
           capabilities:
             drop:
               - ALL
-        # Somebody may be waiting for a voice, so when Paris is short of CPU the lanes come
-        # before agentfest's worker there (250m), which only builds. No limit: they may use
-        # whatever is idle. Memory: ~530 MB a lane.
+        # As much CPU as agentfest's worker asks for there, so voices and builds share Paris
+        # evenly when it is short of it: without a request the lanes would get next to nothing.
+        # No limit: they may use whatever is idle. Memory: ~530 MB a lane.
         resources:
           requests:
-            cpu: 500m
+            cpu: 250m
             memory: 1Gi
           limits:
             memory: 3Gi
