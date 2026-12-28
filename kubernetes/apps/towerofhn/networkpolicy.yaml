@@ -47,7 +47,8 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/instance: towerofhan
-              app.kubernetes.io/controller: runner
+            matchExpressions:
+              - {key: app.kubernetes.io/controller, operator: In, values: [runner, runner-urgent]}
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: agentfest
@@ -113,7 +114,8 @@ spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: towerofhan
-      app.kubernetes.io/controller: runner
+    matchExpressions:
+      - {key: app.kubernetes.io/controller, operator: In, values: [runner, runner-urgent]}
   policyTypes:
     - Ingress
     - Egress

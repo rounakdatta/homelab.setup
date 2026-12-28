@@ -535,6 +535,21 @@ checks:
       bearer_file: /secrets/kube/token
       ca_file: /secrets/kube/ca.crt
       value: $.status.readyReplicas
+  - id: app-towerofhn-runner-urgent
+    name: Tower of HN voices for listeners
+    group: apps
+    every: 1m
+    for: 10m
+    unit: ""
+    absent: fail
+    fail_below: 1
+    fail_reason: no ready runner, so listeners wait longer for a voice
+    display: {template: "{v} ready", repo: rounakdatta/tower-of-hn.io}
+    json:
+      url: https://kubernetes.default.svc/apis/apps/v1/namespaces/apps/deployments/towerofhan-runner-urgent
+      bearer_file: /secrets/kube/token
+      ca_file: /secrets/kube/ca.crt
+      value: $.status.readyReplicas
   - {id: app-webtrees, name: webtrees, group: apps, every: 1m, for: 3m, warn_above: 3s,
      display: {link: 'https://webtrees.taptappers.club/'},
      http: {url: "http://webtrees.apps.svc.cluster.local/", expect_status: [302]}}
