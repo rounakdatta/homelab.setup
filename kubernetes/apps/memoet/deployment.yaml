@@ -77,16 +77,22 @@ spec:
             memory: "1Gi"
             cpu: "1000m"
 
-        livenessProbe:
-          httpGet:
+        # On a busy machine memoet needs minutes to start and seconds to answer. With the default one
+        # second to answer in, and no time set aside to start, it was killed over and over.
+        startupProbe:
+          httpGet: &home
             path: /
             port: 4000
-          initialDelaySeconds: 30
+          periodSeconds: 5
+          timeoutSeconds: 10
+          failureThreshold: 60
+
+        livenessProbe:
+          httpGet: *home
           periodSeconds: 10
+          timeoutSeconds: 10
 
         readinessProbe:
-          httpGet:
-            path: /
-            port: 4000
-          initialDelaySeconds: 10
+          httpGet: *home
           periodSeconds: 5
+          timeoutSeconds: 10
