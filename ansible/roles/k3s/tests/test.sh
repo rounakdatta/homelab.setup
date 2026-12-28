@@ -24,6 +24,9 @@ is "name servers" "$(live .resolvConf)" /etc/rancher/k3s/resolv.conf
 is "containerd measures less often" "$(sudo /var/lib/rancher/k3s/data/current/bin/containerd --config /var/lib/rancher/k3s/agent/etc/containerd/config.toml config dump | awk '/stats_collect_period/ {print $3}')" 600
 is "Secrets are encrypted" "$(sudo k3s secrets-encrypt status | awk '/^Encryption Status/ {print $3}')" Enabled
 is "k3s's own volume provisioner is out" "$(sudo k3s kubectl get deployment -n kube-system local-path-provisioner --ignore-not-found)" ""
+# (CoreDNS runs only once the three that may hold an election are at work)
+for state in create condition=Available; do sudo k3s kubectl wait -n kube-system deployment/coredns --for=$state --timeout=180s; done
+is "nothing is elected" "$(sudo k3s kubectl get leases -n kube-system kube-controller-manager kube-scheduler k3s-cloud-controller-manager --ignore-not-found)" ""
 is "it started once" "$(starts)" 1
 
 echo "== again"
