@@ -276,9 +276,9 @@ controllers:
           pullPolicy: IfNotPresent
         env: &runner-env
           VOICE_URL: http://towerofhan.apps.svc.cluster.local:8788
-          THREADS: "2"
-          # Two lanes of two threads: all four of Paris's cores (~3x real time, against ~0.9-3 h
-          # of new speech an hour). The runner no longer runs on the Rishra box (see above).
+          # Two lanes of one thread: half of Paris's cores. The provider holds back about half of
+          # what all four ask for, so with two threads each they made no more speech than this.
+          THREADS: "1"
           MAX_LANES: "2"
           NODE_NAME:
             valueFrom:
@@ -324,6 +324,8 @@ controllers:
           # towerd gives a patient runner only the urgent work, once the others have been quiet
           # for this many seconds. A thousandth: at once.
           PATIENCE: "0.001"
+          THREADS: "2"
+          MAX_LANES: "1"
         resources:
           <<: *runner-resources
           requests:
