@@ -19,8 +19,9 @@ namespace: apps
 # cached JSON the client polls, serves the client, plans voicing and hands it out on
 # an in-cluster voice port) and `voice` (one fallback Kokoro lane on ONE thread: this
 # node's hypervisor throttles sustained multi-core load for the whole VM), sharing /data.
-# `towerofhan-runner`, one per worker node: Kokoro lanes that claim comments from the
-# voice port and send the clips back. towerd is the only writer of /data.
+# `towerofhan-runner` and `towerofhan-runner-urgent`, in Paris: Kokoro lanes that claim
+# comments from the voice port and send the clips back, the second one for listeners only.
+# towerd is the only writer of /data.
 #
 # No chart of its own, so app-template, as auth2api and warren. Bumping a release is
 # three image tags in values.yaml (tag AND digest); bumping app-template is the
