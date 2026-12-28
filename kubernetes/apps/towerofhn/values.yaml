@@ -276,8 +276,9 @@ controllers:
           pullPolicy: IfNotPresent
         env: &runner-env
           VOICE_URL: http://towerofhan.apps.svc.cluster.local:8788
-          # Two lanes of one thread: half of Paris's cores. The provider holds back about half of
-          # what all four ask for, so with two threads each they made no more speech than this.
+          # Two lanes of one thread (~1.9x real time together, against ~0.9-3 h of new speech an
+          # hour). Paris has four cores, but its provider gives it two cores' worth of time: with
+          # two threads each, the lanes made no more speech and left nothing for anyone else.
           THREADS: "1"
           MAX_LANES: "2"
           NODE_NAME:
@@ -299,15 +300,16 @@ controllers:
               - ALL
         # No CPU request, on purpose: this is work for spare cores, so agentfest's builds and
         # the runner below go before it. Memory: ~530 MB a lane.
-        resources: &runner-resources
+        resources:
           requests:
             memory: 1Gi
           limits:
             memory: 3Gi
 
-  # What a listener waits for, and the first words of each table. Its request puts it before
-  # everything else on the node, and it uses next to nothing while nobody waits. More waiting
-  # than it has lanes? Then the runner above drops what it is doing and helps, as before.
+  # What a listener waits for, and the first words of each table: one lane of two threads, as
+  # what counts is the first voice. Its request puts it before everything else on the node, and
+  # it uses next to nothing while nobody waits. When more than one comment is waited for, the
+  # runner above drops what it is doing and helps, as before.
   runner-urgent:
     forceRename: towerofhan-runner-urgent
     type: deployment
@@ -327,9 +329,10 @@ controllers:
           THREADS: "2"
           MAX_LANES: "1"
         resources:
-          <<: *runner-resources
           requests:
             cpu: "1"
+            memory: 512Mi
+          limits:
             memory: 1Gi
 
 persistence:
