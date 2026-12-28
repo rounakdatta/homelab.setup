@@ -1,83 +1,80 @@
 ---
-# Install and configure K3s with Tailscale binding
-# Prerequisites: host_tailscale_ip must be set in playbook pre_tasks
-# This role is idempotent and can be run multiple times safely
+# k3s: the server on the control plane, an agent on the others. Its settings are the files in
+# templates/, in place before the first start. When one changes later, homelab-k3s-settings restarts
+# k3s once and undoes the change if it does not come back. The network it was installed on stays in
+# its unit.
 
-- name: Check if K3s is already installed
+- name: Is k3s here yet?
   ansible.builtin.stat:
     path: /usr/local/bin/k3s
   register: k3s_binary
 
-# --node-name pins the k3s node identity so it no longer follows the OS hostname.
-# Without it, a host rebuild/rename registers a brand-new node and orphans every
-# local-path PV (immutable nodeAffinity) -- the 2026-07-29 outage. Note this only
-# takes effect on a fresh install (see the `when` below); the running cluster is
-# untouched. Read roles/k3s/defaults/main.yml before changing the value.
-# --secrets-encryption turns on at-rest encryption of Secrets in etcd from the
-# very first boot, so on a FRESH machine every Secret the Bitwarden sync then
-# creates is written encrypted -- no reencrypt step is ever needed here. k3s
-# generates and manages the key at
-# /var/lib/rancher/k3s/server/cred/encryption-config.json. This flag only takes
-# effect on a fresh install (the `when` below); the ALREADY-running cluster is
-# enabled separately and idempotently by node-maintenance.yml
-# (enable_secrets_encryption), which writes the equivalent config.yaml.d drop-in,
-# restarts k3s once, and reencrypts the existing Secrets. We do not depend on
-# carrying the key to a new machine: every Secret is reproducible from Bitwarden,
-# so a fresh install encrypts them from scratch under its own new key.
-# INSTALL_K3S_VERSION: the release in group_vars/all.yml, not whatever get.k3s.io
-# serves that day.
-- name: Install K3s with Tailscale configuration
-  ansible.builtin.shell: |
-    curl -sfL https://get.k3s.io | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_EXEC="server \
-      --cluster-init \
-      --node-name={{ k3s_control_node_name }} \
-      --node-ip={{ host_tailscale_ip }} \
-      --bind-address={{ host_tailscale_ip }} \
-      --advertise-address={{ host_tailscale_ip }} \
-      --flannel-iface=tailscale0 \
-      --secrets-encryption \
-      --write-kubeconfig-mode=644" sh -
-  args:
-    executable: /bin/bash
-  when: not k3s_binary.stat.exists
-  register: k3s_install
-  changed_when: k3s_install.rc == 0
+# NetworkPolicies need these. k3s expects the kernel to load them on demand; on one machine it may
+# not (kernel.modprobe is empty), and there no policy was in force.
+- name: Kernel modules for NetworkPolicies, at every boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/homelab-k3s.conf
+    content: |
+      # Managed by homelab.setup (ansible/roles/k3s).
+      ip_set_hash_ip
+      ip_set_hash_net
+      xt_set
+    mode: "0644"
 
-- name: Wait for K3s to be ready
-  ansible.builtin.wait_for:
-    path: /etc/rancher/k3s/k3s.yaml
-    timeout: 60
-  when: k3s_install.changed
-
-- name: Ensure K3s service is running
-  ansible.builtin.systemd:
-    name: k3s
-    state: started
-    enabled: yes
-
-- name: Wait for K3s node to be ready
-  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node --all --timeout=120s
-  register: k3s_ready
+- name: Load them now
+  ansible.builtin.command: modprobe -a ip_set_hash_ip ip_set_hash_net xt_set
   changed_when: false
-  retries: 5
-  delay: 10
-  until: k3s_ready.rc == 0
 
-# Note: reclaimPolicy Retain is enforced in .github/workflows/deploy-stuff.yml
-# rather than here. A k3s restart resets the local-path StorageClass to Delete,
-# but PVs are only ever created when an app is added, which goes through that
-# workflow -- so the deploy-time check is where it actually matters, and keeping
-# a single copy avoids two safety-critical implementations drifting apart.
+- name: The name servers its own network gave it
+  ansible.builtin.command: resolvectl dns {{ ansible_facts.default_ipv4.interface }}
+  register: k3s_name_servers
+  changed_when: false
+  failed_when: "k3s_name_servers.stdout is not search(': [0-9]')"
+  no_log: true
 
-- name: Fetch kubeconfig file
-  ansible.builtin.fetch:
-    src: /etc/rancher/k3s/k3s.yaml
-    dest: "{{ playbook_dir }}/../.k3s-kubeconfig.yaml"
-    flat: yes
-  register: kubeconfig_fetch
+- name: An empty folder for the settings
+  ansible.builtin.shell: rm -rf /etc/homelab/k3s/new && mkdir -p /etc/homelab/k3s/new
+  changed_when: false
 
-- name: Display K3s installation status
-  ansible.builtin.debug:
-    msg:
-      - "K3s installed successfully"
-      - "Kubeconfig saved to: {{ playbook_dir }}/../.k3s-kubeconfig.yaml"
+- name: The settings, not in use yet
+  ansible.builtin.template:
+    src: "{{ item }}"
+    dest: /etc/homelab/k3s/new/{{ item | basename }}
+    mode: "0644"
+  changed_when: false
+  loop: "{{ query('fileglob', role_path ~ '/templates/*') }}"
+  loop_control:
+    label: "{{ item | basename }}"
+  no_log: true
+
+- name: What puts them in use
+  ansible.builtin.copy:
+    src: homelab-k3s-settings
+    dest: /usr/local/sbin/homelab-k3s-settings
+    mode: "0755"
+
+# In a unit of its own, so that it finishes even if this connection breaks.
+- name: Put them in use (restarts k3s if they changed)
+  ansible.builtin.command: systemd-run --collect --quiet --wait --pipe --unit=homelab-k3s-settings /usr/local/sbin/homelab-k3s-settings {{ k3s_unit }}
+  register: k3s_settings
+  changed_when: "'unchanged' not in k3s_settings.stdout"
+
+- name: The control plane's part
+  ansible.builtin.import_tasks: server.yml
+  when: k3s_unit == 'k3s'
+
+- name: A worker's part
+  ansible.builtin.import_tasks: agent.yml
+  when: k3s_unit == 'k3s-agent'
+
+- name: Where it is, as labels (the status page shows them)
+  ansible.builtin.command: >-
+    k3s kubectl label node {{ inventory_hostname }} --overwrite
+    homelab.setup/region={{ region }} homelab.setup/city={{ city }}
+  delegate_to: "{{ groups.control[0] }}"
+  register: k3s_labels
+  changed_when: "'not labeled' not in k3s_labels.stdout"
+  # (a new worker takes a moment to appear)
+  until: k3s_labels is succeeded
+  retries: 12
+  delay: 5

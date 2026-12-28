@@ -1,0 +1,11 @@
+---
+k3s_unit: k3s
+
+# Kept back from pods: for the host (sshd, tailscaled, HestiaCP) and for k3s (API server, etcd,
+# containerd). On 2026-11-24 pods had taken all of it, and the node went down.
+kubelet_reserved:
+  system: {cpu: 500m, memory: 1536Mi}
+  kube: {cpu: 500m, memory: 1Gi}
+
+# SSH with a key: the way in when the tailnet is down.
+edge_firewall_extra_tcp_ports: [22]

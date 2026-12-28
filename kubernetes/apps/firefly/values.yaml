@@ -17,7 +17,7 @@ persistence:
 
 config:
   # Load APP_KEY/DB_DATABASE/DB_USERNAME/DB_PASSWORD from this Secret
-  # (Bitwarden-synced via Ansible). Keys are uppercase to match env var names
+  # (synced from Bitwarden). Keys are uppercase to match env var names
   # since the chart uses envFrom: secretRef on this Secret.
   existingSecret: firefly-credentials
   # Non-secret env vars. Chart ships postgres-defaulted values
@@ -29,6 +29,11 @@ config:
     APP_URL: https://firefly.taptappers.club
     TRUSTED_PROXIES: "**"
     TZ: UTC
+
+# The chart's own APP_KEY, which the one in firefly-credentials replaces. Without this it would be a
+# new random one in every render. It has to have 32 characters.
+secrets:
+  appKey: overridden-by-firefly-credential
 
 service:
   port: 8080

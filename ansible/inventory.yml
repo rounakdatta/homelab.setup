@@ -1,0 +1,37 @@
+# The machines, each by the name of its k3s node. Where to reach one comes from the environment:
+# .env on a laptop, the repository's secrets in CI.
+#
+# DO NOT CHANGE A NAME. Every volume is pinned to its node's (a local-path PV's nodeAffinity, which
+# is immutable). Twice a rebuilt host came back under another name: k3s took it for a new node, no
+# pod found its data, and everything was down (2026-07-29, 2026-09-20). So the name is fixed here
+# and given to k3s, whatever the host calls itself. If one must change: roles/k3s/README.md.
+all:
+  vars:
+    ansible_user: root
+
+control:
+  hosts:
+    kanmani:
+      ansible_host: "{{ lookup('env', 'CONTROL_MACHINE_NAME') }}"
+      region: singapore
+      city: singapore
+
+worker:
+  hosts:
+    # At home, behind a NAT.
+    jomjom:
+      ansible_host: "{{ lookup('env', 'WORKER_MACHINE_NAME') }}"
+      region: india
+      city: rishra
+      # When Tailscale reaches it on its Jio IPv4 address, the path carries only ~1275-byte packets
+      # and drops bigger ones silently, which stalled its kubelet's watches (NotReady blips) and
+      # restarted velero's node-agent. 1200 means WireGuard packets of 1260 bytes; TCP both ways
+      # sizes itself to that. The cost: its pods (MTU 1150) get no IPv6, and nothing there needs it.
+      tailscale_mtu: 1200
+    vizerizz:
+      ansible_host: "{{ lookup('env', 'WORKER_PARIS_MACHINE_NAME') }}"
+      region: france
+      city: paris
+      public_address: true
+      # It runs applet's phones.
+      binder: true

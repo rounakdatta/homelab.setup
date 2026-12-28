@@ -1,0 +1,4 @@
+# Managed by homelab.setup (ansible/roles/k3s).
+imports = ["/etc/rancher/k3s/containerd-images.toml"]
+{% raw %}{{ template "base" . }}{% endraw %}
+

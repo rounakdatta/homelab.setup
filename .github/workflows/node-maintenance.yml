@@ -1,557 +1,91 @@
 name: Node maintenance (control plane)
 
-# Explicit, auditable housekeeping on the control-plane node over Tailscale
-# SSH. Nothing runs unless its input is switched on. Each action is one that
-# a node under disk pressure needs and that cannot lose data:
-#   prune_images   removes container images no running/stopped container uses
-#                  (they are pulled again on demand)
-#   vacuum_journal trims the systemd journal to 300 MB
-#   disk_hygiene   runs the daily image cleanup (ansible/roles/disk-hygiene)
-#                  now, or as a dry run that only lists what it would remove
-# Reports disk usage before and after.
-
+# Housekeeping on demand. Nothing runs unless its input says so.
 on:
   workflow_dispatch:
     inputs:
-      prune_images:
-        description: 'Remove container images not used by any container (k3s crictl rmi --prune)'
-        type: boolean
-        default: false
-      vacuum_journal:
-        description: 'Trim the systemd journal to 300M'
-        type: boolean
-        default: false
       disk_hygiene:
-        description: 'Image cleanup (role disk-hygiene): dry-run lists what would go; now runs the daily job in the mode ansible set'
+        description: 'Remove container images nobody used for a few days, as every night (role disk-hygiene); dry-run only lists them'
         type: choice
         options: ['no', 'dry-run', 'now']
         default: 'no'
+      prune_images:
+        description: 'Remove every container image that no container uses right now (they are pulled again when needed)'
+        type: boolean
+        default: false
+      vacuum_journal:
+        description: 'Trim the systemd journal to 300 MB'
+        type: boolean
+        default: false
       rollout_restart:
         description: 'Restart one deployment (namespace/name, e.g. apps/itineris) so it picks up a changed Secret or ConfigMap'
         type: string
         default: ''
       run_cronjob:
-        description: 'Run one CronJob now (namespace/name, e.g. apps/synt-export), as its schedule would; waits up to 65 min and prints only its outcome and duration'
+        description: 'Run one CronJob now (namespace/name, e.g. apps/synt-export); waits up to 65 min and prints only how it ended'
         type: string
         default: ''
-      tune_leader_election:
-        description: 'k3s on slow storage: let controllers survive slow etcd (lease 60s / renew 45s / retry 10s) via a config.yaml.d drop-in, then restart k3s once'
-        type: boolean
-        default: false
-      enable_secrets_encryption:
-        description: 'Encrypt Secrets at rest in etcd: write the config.yaml.d drop-in, restart k3s once, reencrypt existing Secrets. Idempotent — a no-op once enabled.'
-        type: boolean
-        default: false
-      drop_server_join_flag:
-        description: 'Remove the one-time --server join flag from the k3s unit (it names the old control plane, now a worker), then restart k3s once. A no-op when absent; rolls back if the API does not return.'
-        type: boolean
-        default: false
-      kubelet_memory_safety:
-        description: 'Kubelet memory safety on the control plane: an OOM kills one process, not a whole container; memory kept for the host and k3s; LimitedSwap; 60 s graceful shutdown. check = read-only; apply = restart k3s ONCE (refuses while a deploy runs, puts the old state back if the kubelet does not return); revert'
-        type: choice
-        options: ['no', 'check', 'apply', 'revert']
-        default: 'no'
       velero_status:
-        description: 'Read-only Velero report: server + node-agent, repository password strength (never printed), BSLs, backup repositories, last backups'
+        description: 'Are the backups healthy? Reads only'
         type: boolean
         default: false
       backup_restore_drill:
-        description: 'Prove backups restore: back up a throwaway canary pod, delete it, restore it from R2, compare a random token. Touches nothing else.'
+        description: 'Prove that backups restore: back up a throwaway pod, delete it, restore it from R2, compare. Touches nothing else'
         type: boolean
         default: false
+
+permissions:
+  contents: read
+  id-token: write # (how the job joins the tailnet)
+
 jobs:
   maintain:
     runs-on: ubuntu-latest
-    # actions: read lets the kubelet step see whether a deploy is running.
-    # id-token: GitHub vouches for this run to Tailscale, so no key is stored here.
-    permissions:
-      contents: read
-      actions: read
-      id-token: write
     env:
-      CONTROL: ${{ secrets.CONTROL_MACHINE_NAME }}
+      DEPLOYMENT: ${{ inputs.rollout_restart }}
+      CRONJOB: ${{ inputs.run_cronjob }}
     steps:
-      # Only the masking script; no token is left in the workspace.
-      - name: Checkout (scripts only)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/cluster
         with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
+          tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          control: ${{ secrets.CONTROL_MACHINE_NAME }}
 
-      - name: Setup Tailscale
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
-          audience: api.tailscale.com/${{ secrets.TAILSCALE_CLIENT_ID }}
-          tags: tag:ci
+      # The names of the images stay in the machine's journal (journalctl -u homelab-disk-hygiene).
+      - name: List the images disk hygiene would remove
+        if: inputs.disk_hygiene == 'dry-run'
+        run: ssh control homelab-disk-hygiene --dry-run 2>&1 | grep -E '^(summary|refused|aborted):'
 
-      # Public logs: hide tailnet and node addresses from everything after this.
-      - name: Mask addresses in this public log
-        run: .github/scripts/mask-addresses.sh
-
-      - name: Before
-        run: |
-          tailscale ssh "root@${CONTROL}" 'df -h / | tail -1; echo "images: $(k3s crictl images -q 2>/dev/null | wc -l)"; k3s crictl imagefsinfo 2>/dev/null | tr -d " \n" | cut -c1-240; echo'
+      - name: Disk hygiene
+        if: inputs.disk_hygiene == 'now'
+        run: ssh control 'systemctl start homelab-disk-hygiene; ended=$?; tail -n 1 /var/log/homelab-disk-hygiene.log; exit $ended'
 
       - name: Prune unused container images
-        if: ${{ inputs.prune_images }}
+        if: inputs.prune_images
+        run: ssh control 'k3s crictl rmi --prune 2>&1 | tail -n 3'
+
+      - name: Trim the journal
+        if: inputs.vacuum_journal
+        run: ssh control 'journalctl --vacuum-size=300M 2>&1 | tail -n 2'
+
+      - name: Restart a deployment
+        if: inputs.rollout_restart != ''
         run: |
-          tailscale ssh "root@${CONTROL}" 'k3s crictl rmi --prune 2>&1 | tail -n 3; echo "images left: $(k3s crictl images -q 2>/dev/null | wc -l)"'
+          kubectl -n "${DEPLOYMENT%%/*}" rollout restart "deployment/${DEPLOYMENT#*/}"
+          kubectl -n "${DEPLOYMENT%%/*}" rollout status "deployment/${DEPLOYMENT#*/}" --timeout=240s
 
-      - name: Vacuum the systemd journal
-        if: ${{ inputs.vacuum_journal }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'journalctl --vacuum-size=300M 2>&1 | tail -n 2'
+      - name: Run a CronJob
+        if: inputs.run_cronjob != ''
+        run: .github/scripts/run-cronjob.sh "$CRONJOB"
 
-      # The daily image cleanup, on demand. The image names stay in the node's
-      # journal (journalctl -u homelab-disk-hygiene); this public log gets only
-      # the summary line: counts and sizes.
-      - name: Disk hygiene (${{ inputs.disk_hygiene }})
-        if: ${{ inputs.disk_hygiene == 'dry-run' || inputs.disk_hygiene == 'now' }}
-        env:
-          MODE: ${{ inputs.disk_hygiene }}
-        run: |
-          tailscale ssh "root@${CONTROL}" "MODE=${MODE} bash -s" <<'EOS'
-            test -x /usr/local/sbin/homelab-disk-hygiene || { echo "not installed: run deploy-infra.yml with tags=disk-hygiene, limit=control"; exit 1; }
-            if [ "$MODE" = dry-run ]; then
-              # 2>&1: stderr goes through the same filter, never raw into this public log.
-              /usr/local/sbin/homelab-disk-hygiene --dry-run 2>&1 | grep -E '^(summary|refused|aborted):'
-              exit "${PIPESTATUS[0]}"
-            fi
-            log=/var/log/homelab-disk-hygiene.log
-            before=$(cat "$log" 2>/dev/null | wc -l)
-            systemctl start homelab-disk-hygiene.service; rc=$?
-            # The run's own last line (summary, refused or aborted), written as it ends.
-            new=$(tail -n +"$((before + 1))" "$log" 2>/dev/null)
-            [ -n "$new" ] && echo "$new" || { echo "no line from this run in the log"; exit 1; }
-            exit "$rc"
-          EOS
+      - name: Velero's status
+        if: inputs.velero_status
+        run: .github/scripts/velero-status.sh
 
-      # The controllers embedded in k3s renew a 15 s lease every 10 s; when etcd
-      # takes seconds per request they lose it and k3s exits ("leaderelection
-      # lost"), and the restart makes the disk even busier. Longer leases are
-      # the documented mitigation for k3s on slow disks. Written as a drop-in
-      # (config.yaml.d, k3s >= 1.24) only when config.yaml does not already set
-      # these keys, so nothing of the existing configuration is replaced;
-      # `rm /etc/rancher/k3s/config.yaml.d/10-leader-election.yaml` reverts it.
-      - name: Tune leader election for slow storage
-        if: ${{ inputs.tune_leader_election }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'bash -s' <<'EOS'
-            set -e
-            v="$(k3s --version | head -1)"; echo "$v"
-            minor="$(echo "$v" | sed -E 's/.*v1\.([0-9]+)\..*/\1/')"
-            if [ -z "$minor" ] || [ "$minor" -lt 24 ]; then echo "k3s too old for config.yaml.d; not touching it"; exit 0; fi
-            if [ -f /etc/rancher/k3s/config.yaml ] && grep -qE '^(kube-controller-manager-arg|kube-scheduler-arg|kube-cloud-controller-manager-arg)' /etc/rancher/k3s/config.yaml; then
-              echo "config.yaml already sets controller/scheduler args -- merge by hand instead"; exit 0
-            fi
-            mkdir -p /etc/rancher/k3s/config.yaml.d
-            cat > /etc/rancher/k3s/config.yaml.d/10-leader-election.yaml <<'YAML'
-          # Added 2026-09-06: etcd on this disk fsyncs in ~100 ms; with the default
-          # 15 s lease / 10 s renew deadline the controllers lost leadership and k3s
-          # exited every few minutes. Delete this file to revert.
-          kube-controller-manager-arg:
-            - leader-elect-lease-duration=60s
-            - leader-elect-renew-deadline=45s
-            - leader-elect-retry-period=10s
-          kube-scheduler-arg:
-            - leader-elect-lease-duration=60s
-            - leader-elect-renew-deadline=45s
-            - leader-elect-retry-period=10s
-          kube-cloud-controller-manager-arg:
-            - leader-elect-lease-duration=60s
-            - leader-elect-renew-deadline=45s
-            - leader-elect-retry-period=10s
-          YAML
-            echo "drop-in written; restarting k3s once"
-            before="$(systemctl show k3s -p NRestarts --value)"
-            systemctl restart k3s
-            sleep 25
-            systemctl is-active k3s
-            echo "restart counter: $before -> $(systemctl show k3s -p NRestarts --value) (a manual restart does not count)"
-            journalctl -u k3s --since '-2 min' --no-pager | grep -m1 -oE 'Running kube-controller-manager .*leader-elect-lease-duration=[0-9a-z]+' | sed -E 's/--(client-ca-file|authentication-kubeconfig|authorization-kubeconfig|kubeconfig|service-account-private-key-file|root-ca-file|cluster-signing[a-z-]*)=[^ ]+ ?//g' | cut -c1-300
-          EOS
+      - name: Restore drill
+        if: inputs.backup_restore_drill
+        run: .github/scripts/restore-drill.sh
 
-      # Encrypt Secrets at rest in etcd on the RUNNING cluster. Fresh installs
-      # get this from --secrets-encryption in the k3s role; this is the one-time
-      # enablement for the cluster that was installed without it. Guarded and
-      # idempotent: a no-op once encryption reports Enabled; only writes the
-      # drop-in when config.yaml does not already set the key; restarts k3s ONCE,
-      # waits for the API, then reencrypts the existing Secrets. Secrets stay
-      # readable the whole time (k3s keeps an identity reader beside the aescbc
-      # writer) and are also rewritten from Bitwarden on the next deploy, so this
-      # cannot lock anything out. Revert:
-      #   rm /etc/rancher/k3s/config.yaml.d/20-secrets-encryption.yaml && systemctl restart k3s
-      - name: Enable Secrets encryption at rest
-        if: ${{ inputs.enable_secrets_encryption }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'bash -s' <<'EOS'
-            set -e
-            echo "== current status =="
-            k3s secrets-encrypt status 2>/dev/null || echo "(secrets-encrypt status unavailable -- not yet enabled)"
-            if k3s secrets-encrypt status 2>/dev/null | grep -qiE 'Encryption Status:[[:space:]]*Enabled'; then
-              # Already on (no restart needed). Still run reencrypt so EVERY
-              # existing Secret is rewritten encrypted -- not just the
-              # Bitwarden-synced ones a deploy rewrites, but cert-manager TLS
-              # secrets, service-account tokens, etc. Idempotent and non-fatal.
-              echo "already enabled; reencrypting all existing Secrets to be sure"
-              k3s secrets-encrypt reencrypt --force 2>&1 || echo "reencrypt returned nonzero -- remaining Secrets encrypt on next write"
-              for i in $(seq 1 24); do k3s kubectl get nodes >/dev/null 2>&1 && break; sleep 5; done
-              k3s secrets-encrypt status || true
-              exit 0
-            fi
-            v="$(k3s --version | head -1)"; echo "$v"
-            minor="$(echo "$v" | sed -E 's/.*v1\.([0-9]+)\..*/\1/')"
-            if [ -z "$minor" ] || [ "$minor" -lt 24 ]; then echo "k3s too old for config.yaml.d; aborting"; exit 1; fi
-            if [ -f /etc/rancher/k3s/config.yaml ] && grep -qE '^secrets-encryption' /etc/rancher/k3s/config.yaml; then
-              echo "config.yaml already sets secrets-encryption -- merge by hand instead"; exit 1
-            fi
-            # Do not restart an already-unhealthy k3s.
-            systemctl is-active k3s
-            mkdir -p /etc/rancher/k3s/config.yaml.d
-            {
-              echo "# Added 2026-09-28: encrypt Secrets at rest in etcd (aescbc). k3s manages"
-              echo "# the key at /var/lib/rancher/k3s/server/cred/encryption-config.json."
-              echo "# Delete this file and restart k3s to revert (Secrets stay readable)."
-              echo "secrets-encryption: true"
-            } > /etc/rancher/k3s/config.yaml.d/20-secrets-encryption.yaml
-            echo "drop-in written; restarting k3s once"
-            before="$(systemctl show k3s -p NRestarts --value)"
-            systemctl restart k3s
-            for i in $(seq 1 36); do
-              if k3s kubectl get nodes >/dev/null 2>&1; then echo "API back after ~$((i*5))s"; break; fi
-              sleep 5
-            done
-            systemctl is-active k3s
-            echo "restart counter: $before -> $(systemctl show k3s -p NRestarts --value) (a manual restart does not count)"
-            echo "== status after enable =="
-            k3s secrets-encrypt status
-            echo "== reencrypt existing Secrets (non-fatal; next deploy also rewrites them) =="
-            k3s secrets-encrypt reencrypt --force 2>&1 || echo "reencrypt returned nonzero -- existing Secrets will encrypt on next write/deploy"
-            for i in $(seq 1 24); do
-              if k3s kubectl get nodes >/dev/null 2>&1; then break; fi
-              sleep 5
-            done
-            echo "== final status =="
-            k3s secrets-encrypt status || true
-          EOS
-
-      # k3s reads --server only for a server's FIRST join: once the node holds
-      # its own etcd member data it starts from that and never uses the flag
-      # again. The control plane still carries the one it joined with in
-      # 2026-09, which names the old control plane's address, a worker's now.
-      # Harmless while the data exists, but it points at the wrong machine, so
-      # drop it. Guarded and idempotent: a no-op when the flag is absent;
-      # refuses without local etcd member data; restarts k3s ONCE, and puts the
-      # old unit back if the API is not answering within 5 minutes.
-      - name: Drop the stale --server join flag
-        if: ${{ inputs.drop_server_join_flag }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'bash -s' <<'EOS'
-            set -e
-            unit=/etc/systemd/system/k3s.service
-            if ! grep -qE "^[[:space:]]*'--server" "$unit"; then echo "no --server flag in $unit; nothing to do"; exit 0; fi
-            [ -d /var/lib/rancher/k3s/server/db/etcd/member ] || { echo "no local etcd member data -- the flag may still be needed; not touching it"; exit 1; }
-            # Do not restart an already-unhealthy k3s.
-            systemctl is-active k3s
-            cp -a "$unit" /root/k3s.service.before-drop-server
-            # Either form: '--server' 'URL' (two lines, as the installer writes it) or '--server=URL'.
-            sed -i -E "/^[[:space:]]*'--server' \\\\$/{N;d}; /^[[:space:]]*'--server=[^']*' \\\\$/d" "$unit"
-            if grep -qE "^[[:space:]]*'--server" "$unit"; then
-              cp -a /root/k3s.service.before-drop-server "$unit"
-              echo "flag not removed cleanly; unit restored, nothing restarted"; exit 1
-            fi
-            systemctl daemon-reload
-            echo "flag removed; restarting k3s once"
-            before="$(systemctl show k3s -p NRestarts --value)"
-            systemctl restart k3s || echo "systemctl restart returned nonzero; waiting for the API anyway"
-            ok=0
-            for i in $(seq 1 60); do
-              if k3s kubectl get nodes >/dev/null 2>&1; then ok=1; echo "API back after ~$((i*5))s"; break; fi
-              sleep 5
-            done
-            if [ "$ok" != 1 ]; then
-              echo "API not back after 5 min: restoring the previous unit and restarting k3s"
-              cp -a /root/k3s.service.before-drop-server "$unit"
-              systemctl daemon-reload
-              systemctl restart k3s || true
-              exit 1
-            fi
-            systemctl is-active k3s
-            echo "restart counter: $before -> $(systemctl show k3s -p NRestarts --value) (a manual restart does not count)"
-            # Counts only: these logs are public.
-            echo "nodes by status: $(k3s kubectl get nodes --no-headers | awk '{print $2}' | sort | uniq -c | xargs)"
-            rm -f /root/k3s.service.before-drop-server
-          EOS
-
-      # The kubelet's memory safety (planned since 2026-09-29; A4 of the 2026-11-25 kanmani report).
-      # - singleProcessOOMKill: an OOM inside a container kills only the process that overflowed. The kubelet's
-      #   default on cgroup v2 (memory.oom.group=1) kills every process in it: agentfest lost every session,
-      #   Paseo and gpg-agent to one runaway process three times (25 Nov twice, 26 Nov).
-      # - systemReserved + kubeReserved: pods together stop short of the node's last 2.5 GiB, kept for the host
-      #   (sshd, tailscaled, HestiaCP) and k3s (API server, etcd, containerd). On 24 Nov pods took all of it.
-      # - LimitedSwap: burstable pods may page cold memory out to the node's zram, in proportion to their
-      #   memory request (node-tuning set the zram up; pods could not use it).
-      # - shutdownGracePeriod: a planned reboot gives pods a minute to stop cleanly.
-      # No memory eviction threshold, on purpose: the kubelet would evict the pod furthest over its request,
-      # agentfest, whole. New containers get all of it. For agentfest's running containers memory.oom.group
-      # is set to 0 live (what singleProcessOOMKill leaves it at), so nothing restarts.
-      # check: read-only. apply: write the drop-in, restart k3s ONCE (never while a deploy runs), and put the
-      # old state back if the kubelet is not back with the new settings in 5 min. revert: remove it, restart.
-      - name: Kubelet memory safety (${{ inputs.kubelet_memory_safety }})
-        if: ${{ inputs.kubelet_memory_safety != 'no' }}
-        env:
-          MODE: ${{ inputs.kubelet_memory_safety }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # A k3s restart takes the API away for a minute or two: never while a deploy is applying.
-          if [ "$MODE" != check ]; then
-            busy=$(gh run list -R "$GITHUB_REPOSITORY" --limit 30 --json status,workflowName -q '[.[] | select(.status != "completed" and (.workflowName | test("^Deploy"))) | .workflowName] | join(", ")')
-            [ -z "$busy" ] || { echo "::error::a deploy is running ($busy): not restarting k3s"; exit 1; }
-          fi
-          tailscale ssh "root@${CONTROL}" "MODE=${MODE} bash -s" <<'EOS'
-            set -u
-            K="k3s kubectl"
-            D=/var/lib/rancher/k3s/agent/etc/kubelet.conf.d
-            F="$D/50-homelab-memory.conf"
-            B=/root/kubelet-50-homelab-memory.before
-            node=$($K get nodes -l node-role.kubernetes.io/control-plane=true -o jsonpath='{.items[0].metadata.name}')
-            [ -n "$node" ] || { echo "no control-plane node found"; exit 1; }
-            want() {
-              cat <<'CONF'
-          # Managed by homelab.setup (.github/workflows/node-maintenance.yml, kubelet_memory_safety).
-          # Delete this file and restart k3s to revert.
-          apiVersion: kubelet.config.k8s.io/v1beta1
-          kind: KubeletConfiguration
-          # An OOM in a container kills the process that overflowed, not every process in it.
-          singleProcessOOMKill: true
-          # Kept back from pods: for the host (sshd, tailscaled, HestiaCP) and for k3s (API server, etcd, containerd).
-          systemReserved:
-            cpu: 500m
-            memory: 1536Mi
-          kubeReserved:
-            cpu: 500m
-            memory: 1Gi
-          # Burstable pods may page cold memory out to the zram, in proportion to their memory request.
-          memorySwap:
-            swapBehavior: LimitedSwap
-          # A planned shutdown gives pods a minute to stop.
-          shutdownGracePeriod: 60s
-          shutdownGracePeriodCriticalPods: 10s
-          CONF
-            }
-            cfg() { $K get --raw "/api/v1/nodes/$node/proxy/configz" 2>/dev/null; }
-            field() { cfg | grep -o "\"$1\":[^,}]*" | head -1 | cut -d: -f2- | tr -d '"'; }
-            # memory.oom.group of each running agentfest container's cgroup, one path per line
-            agentfest_cgroups() {
-              for pod in $($K -n apps get pods -o name 2>/dev/null | sed -n 's|^pod/\(agentfest-.*\)|\1|p'); do
-                for sb in $(k3s crictl pods -q --no-trunc --namespace apps --name "^${pod}\$" --state ready 2>/dev/null); do
-                  for id in $(k3s crictl ps -q --no-trunc --pod "$sb" 2>/dev/null); do
-                    find /sys/fs/cgroup/kubepods.slice -maxdepth 4 -type d -name "cri-containerd-${id}.scope" 2>/dev/null | head -1
-                  done
-                done
-              done
-            }
-            report() {
-              echo "kubelet now: singleProcessOOMKill=$(field singleProcessOOMKill) swapBehavior=$(field swapBehavior) shutdownGracePeriod=$(field shutdownGracePeriod)"
-              echo "allocatable memory/cpu: $($K get node "$node" -o jsonpath='{.status.allocatable.memory} {.status.allocatable.cpu}')"
-              echo "kubepods memory.max: $(cat /sys/fs/cgroup/kubepods.slice/memory.max)"
-              echo "agentfest containers' memory.oom.group: $(agentfest_cgroups | while read -r d; do printf '%s ' "$(cat "$d/memory.oom.group")"; done)"
-              echo "pods on this node not Running/Succeeded: $($K get pods -A --field-selector spec.nodeName=$node --no-headers 2>/dev/null | awk '$4 != "Running" && $4 != "Completed"' | wc -l)"
-            }
-            restart_k3s() { # restarts once, then waits for the API (up to 5 min); 0 when it answers
-              systemctl restart k3s || echo "systemctl restart returned nonzero; waiting anyway"
-              for i in $(seq 1 60); do $K get nodes >/dev/null 2>&1 && { echo "API back after ~$((i*5))s"; return 0; }; sleep 5; done
-              return 1
-            }
-
-            # ---- preflight (every mode)
-            systemctl is-active --quiet k3s || { echo "k3s is not active: not touching it"; exit 1; }
-            [ -d "$D" ] || { echo "this k3s has no kubelet drop-in directory: not touching it"; exit 1; }
-            minor=$($K get node "$node" -o jsonpath='{.status.nodeInfo.kubeletVersion}' | sed -E 's/^v1\.([0-9]+)\..*/\1/')
-            [ "${minor:-0}" -ge 32 ] 2>/dev/null && echo "kubelet knows singleProcessOOMKill: yes" || { echo "kubelet too old for singleProcessOOMKill: not touching it"; exit 1; }
-            swapgate=$($K get --raw "/api/v1/nodes/$node/proxy/metrics" 2>/dev/null | grep -E '^kubernetes_feature_enabled\{name="NodeSwap"' | awk '{print $NF}' | head -1)
-            echo "NodeSwap feature on: ${swapgate:-unknown}"
-            [ "$MODE" = revert ] || [ "${swapgate:-0}" = 1 ] || { echo "NodeSwap is off here: LimitedSwap would keep the kubelet from starting; not touching it"; exit 1; }
-            echo "swap devices: $(swapon --noheadings | wc -l)"
-            ino=$(sysctl -n fs.inotify.max_user_instances)
-            echo "inotify instance limit: $ino"
-            [ "$MODE" = check ] || [ "$ino" -ge 1024 ] || { echo "inotify limit still $ino: run deploy-infra tags=node-tuning first (a k3s restart can fail on 128)"; exit 1; }
-            echo "drop-ins: $(ls "$D" | tr '\n' ' ')"
-            echo "agentfest containers found: $(agentfest_cgroups | wc -l)"
-            report
-
-            case "$MODE" in
-              check)
-                echo "== would write $F =="; want ;;
-              apply)
-                if [ -f "$F" ] && [ "$(cat "$F")" = "$(want)" ]; then
-                  echo "drop-in already in place: no restart"
-                else
-                  rm -f "$B"; [ -f "$F" ] && cp -a "$F" "$B"
-                  want > "$F.tmp" && mv "$F.tmp" "$F"
-                  before=$(systemctl show k3s -p NRestarts --value)
-                  echo "drop-in written; restarting k3s once"
-                  ok=0
-                  if restart_k3s; then
-                    for i in $(seq 1 36); do [ "$(field singleProcessOOMKill)" = true ] && { ok=1; break; }; sleep 5; done
-                  fi
-                  if [ "$ok" != 1 ]; then
-                    echo "the kubelet did not come back with the new settings: putting the old state back"
-                    if [ -f "$B" ]; then cp -a "$B" "$F"; else rm -f "$F"; fi
-                    restart_k3s || echo "API still not answering after the rollback: look at the node now"
-                    report; exit 1
-                  fi
-                  for i in $(seq 1 36); do [ "$($K get node "$node" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ] && break; sleep 5; done
-                  echo "node Ready: $($K get node "$node" -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')"
-                  echo "restart counter: $before -> $(systemctl show k3s -p NRestarts --value) (a manual restart does not count)"
-                  rm -f "$B"
-                fi
-                # Running containers keep the group kill until they restart: set agentfest's as the kubelet now would.
-                agentfest_cgroups | while read -r d; do echo 0 > "$d/memory.oom.group"; done
-                report ;;
-              revert)
-                [ -f "$F" ] || { echo "no drop-in: nothing to revert"; exit 0; }
-                rm -f "$F"
-                echo "drop-in removed; restarting k3s once"
-                restart_k3s || { echo "API not answering after 5 min: look at the node now"; exit 1; }
-                report ;;
-            esac
-          EOS
-
-      - name: Rollout restart
-        if: ${{ inputs.rollout_restart != '' }}
-        env:
-          TARGET: ${{ inputs.rollout_restart }}
-        run: |
-          # Strict: the value goes into a root shell on the node.
-          [[ "$TARGET" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] \
-            || { echo "::error::rollout_restart must be namespace/name"; exit 1; }
-          ns="${TARGET%%/*}"; name="${TARGET#*/}"
-          tailscale ssh "root@${CONTROL}" "k3s kubectl -n '$ns' rollout restart deployment/'$name' && k3s kubectl -n '$ns' rollout status deployment/'$name' --timeout=240s"
-
-      # A CronJob's run, now. The Job is made from the CronJob and owned by it,
-      # so its success counts as the CronJob's last success (what nightwatch
-      # reads for synt-export). Only its outcome and duration are printed: a
-      # job's own log can name things this public log must not, so it stays
-      # in the cluster (kubectl -n <ns> logs job/<name>).
-      - name: Run CronJob now
-        if: ${{ inputs.run_cronjob != '' }}
-        env:
-          TARGET: ${{ inputs.run_cronjob }}
-        run: |
-          # Strict: the value goes into a root shell on the node.
-          [[ "$TARGET" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?/[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] \
-            || { echo "::error::run_cronjob must be namespace/name"; exit 1; }
-          ns="${TARGET%%/*}"; name="${TARGET#*/}"
-          tailscale ssh "root@${CONTROL}" "NS='$ns' CJ='$name' bash -s" <<'EOS'
-            K="k3s kubectl -n $NS"
-            job="${CJ:0:40}-manual-$(date +%s)"
-            $K create job "$job" --from="cronjob/$CJ" >/dev/null || exit 1
-            echo "started $job"
-            start=$(date +%s)
-            while :; do
-              conds="$($K get job "$job" -o jsonpath='{.status.conditions[?(@.status=="True")].type}' 2>/dev/null)"
-              case " $conds " in
-                *" Complete "*) echo "Complete after $(( $(date +%s) - start ))s"; exit 0 ;;
-                *" Failed "*) echo "Failed after $(( $(date +%s) - start ))s"; exit 1 ;;
-              esac
-              if [ $(( $(date +%s) - start )) -gt 3900 ]; then echo "still running after 65 min"; exit 1; fi
-              sleep 15
-            done
-          EOS
-
-      # Read-only: everything an "are the backups healthy?" question needs. The
-      # repository password is reported only as its length and whether it is
-      # Velero's public default -- the value itself never leaves the node.
-      # Runs after Rollout restart, so one dispatch can restart velero and then
-      # report on it.
-      - name: Velero status
-        if: ${{ inputs.velero_status }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'bash -s' <<'EOS'
-            K="k3s kubectl -n velero"
-            echo "== velero server / node-agent =="
-            $K get deploy velero --no-headers -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,WANT:.spec.replicas
-            $K get ds node-agent --no-headers -o custom-columns=NAME:.metadata.name,READY:.status.numberReady,WANT:.status.desiredNumberScheduled
-            echo "== repository password (length only; never printed) =="
-            p="$($K get secret velero-repo-credentials -o jsonpath='{.data.repository-password}' 2>/dev/null | base64 -d 2>/dev/null)"
-            if [ -z "$p" ]; then echo "MISSING"
-            elif [ "$p" = "static-passw0rd" ]; then echo "DEFAULT (static-passw0rd) -- the public default, NOT safe"
-            else echo "custom (${#p} chars)"; fi
-            unset p
-            echo "== backup storage locations =="
-            $K get bsl -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,DEFAULT:.spec.default,PREFIX:.spec.objectStorage.prefix,VALIDATED:.status.lastValidationTime
-            echo "== backup repositories =="
-            $K get backuprepositories -o custom-columns=NAMESPACE:.spec.volumeNamespace,TYPE:.spec.repositoryType,PHASE:.status.phase,MESSAGE:.status.message
-            # A BSL change (bucket/prefix/config) makes Velero mark every
-            # repository NotReady and re-establish it at the new location, so a
-            # recent status time here is how you tell "re-established" from
-            # "stale Ready".
-            echo "-- when each repository was last written (manager: time) --"
-            $K get backuprepositories -o jsonpath='{range .items[*]}{.spec.volumeNamespace}{":"}{range .metadata.managedFields[*]}{"  "}{.manager}{"@"}{.time}{end}{"\n"}{end}'
-            echo "== last 6 backups (oldest first) =="
-            $K get backups --sort-by=.metadata.creationTimestamp --no-headers -o custom-columns=NAME:.metadata.name,PHASE:.status.phase,ERRORS:.status.errors,WARNINGS:.status.warnings,STARTED:.status.startTimestamp | tail -n 6
-          EOS
-
-      # Proves the backups can actually be RESTORED -- the only test of a backup
-      # that counts. A throwaway pod writes a random token to an emptyDir (no
-      # PVC, so nothing is left behind); it is backed up, its namespace is
-      # deleted, and it is restored from R2 through the same BSL and Kopia
-      # repository password as every real backup; then the token is compared.
-      # Touches nothing but the velero-drill namespace, and the drill backup
-      # expires itself after an hour.
-      - name: Backup/restore drill
-        if: ${{ inputs.backup_restore_drill }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'bash -s' <<'EOS'
-            set -eu
-            K="k3s kubectl"
-            NS=velero-drill
-            STAMP="$(date -u +%Y%m%d%H%M%S)"
-            B="drill-$STAMP"; R="drill-$STAMP-restore"
-            TOKEN="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-            cleanup() {
-              $K delete ns "$NS" --ignore-not-found --wait=false >/dev/null 2>&1 || true
-              $K -n velero delete restore "$R" --ignore-not-found >/dev/null 2>&1 || true
-            }
-            trap cleanup EXIT
-            final_phase() {
-              for _ in $(seq 1 90); do
-                ph="$($K -n velero get "$1" "$2" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
-                case "$ph" in Completed|PartiallyFailed|Failed|FailedValidation) echo "$ph"; return 0;; esac
-                sleep 10
-              done
-              echo "TIMEOUT(${ph:-none})"
-            }
-            echo "== 1. canary pod: a random token on an emptyDir =="
-            $K delete ns "$NS" --ignore-not-found --wait=true --timeout=180s
-            $K create ns "$NS"
-            echo '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"canary","namespace":"velero-drill"},"spec":{"nodeSelector":{"node-role.kubernetes.io/control-plane":"true"},"terminationGracePeriodSeconds":1,"containers":[{"name":"c","image":"busybox:1.36","command":["sh","-c","sleep 3600"],"volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","emptyDir":{}}]}}' | $K apply -f -
-            $K -n "$NS" wait --for=condition=Ready pod/canary --timeout=180s
-            $K -n "$NS" exec canary -- sh -c "echo $TOKEN > /data/canary.txt"
-            echo "== 2. back it up: $B =="
-            printf '{"apiVersion":"velero.io/v1","kind":"Backup","metadata":{"name":"%s","namespace":"velero"},"spec":{"includedNamespaces":["%s"],"defaultVolumesToFsBackup":true,"storageLocation":"default","ttl":"1h0m0s"}}' "$B" "$NS" | $K create -f -
-            bp="$(final_phase backup "$B")"; echo "backup: $bp"
-            $K -n velero get podvolumebackups -l velero.io/backup-name="$B" -o custom-columns=VOLUME:.spec.volume,PHASE:.status.phase,BYTES:.status.progress.totalBytes,MESSAGE:.status.message
-            if [ "$bp" != "Completed" ]; then $K -n velero get backup "$B" -o jsonpath='{.status.failureReason}{"\n"}' || true; echo "DRILL FAILED at backup"; exit 1; fi
-            echo "== 3. delete the namespace =="
-            $K delete ns "$NS" --wait=true --timeout=180s
-            echo "== 4. restore it from R2: $R =="
-            printf '{"apiVersion":"velero.io/v1","kind":"Restore","metadata":{"name":"%s","namespace":"velero"},"spec":{"backupName":"%s"}}' "$R" "$B" | $K create -f -
-            rp="$(final_phase restore "$R")"; echo "restore: $rp"
-            $K -n velero get restore "$R" --no-headers -o custom-columns=PHASE:.status.phase,ERRORS:.status.errors,WARNINGS:.status.warnings
-            $K -n velero get podvolumerestores -l velero.io/restore-name="$R" -o custom-columns=VOLUME:.spec.volume,PHASE:.status.phase,BYTES:.status.progress.totalBytes,MESSAGE:.status.message
-            case "$rp" in Completed|PartiallyFailed) ;; *) $K -n velero get restore "$R" -o jsonpath='{.status.failureReason}{"\n"}' || true; echo "DRILL FAILED at restore"; exit 1;; esac
-            $K -n "$NS" wait --for=condition=Ready pod/canary --timeout=300s
-            got="$($K -n "$NS" exec canary -- cat /data/canary.txt | tr -d '\r\n')"
-            echo "== 5. verdict =="
-            if [ "$got" = "$TOKEN" ]; then echo "DRILL PASSED: the restored token matches the one written before the backup"
-            else echo "DRILL FAILED: the restored token does not match"; exit 1; fi
-            echo "== backup repositories now =="
-            $K -n velero get backuprepositories -o custom-columns=NAMESPACE:.spec.volumeNamespace,PHASE:.status.phase,MESSAGE:.status.message
-          EOS
-
-      - name: After
-        run: |
-          tailscale ssh "root@${CONTROL}" 'df -h / | tail -1; echo "k3s restarts so far: $(systemctl show k3s -p NRestarts --value)"'
+      - name: The disk now
+        run: ssh control 'df -h / | tail -n 1; echo "$(k3s crictl images -q | wc -l) images"'

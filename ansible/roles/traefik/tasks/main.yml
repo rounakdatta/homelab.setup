@@ -32,7 +32,7 @@
 
 - name: Read the address Traefik's public door answers on
   ansible.builtin.set_fact:
-    traefik_public_ip: "{{ ansible_default_ipv4.address | default('') }}"
+    traefik_public_ip: "{{ ansible_facts.default_ipv4.address | default('') }}"
   no_log: true
 
 # A default route through tailscale0 (an exit node) would make the "public"

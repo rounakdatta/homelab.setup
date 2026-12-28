@@ -1,0 +1,9 @@
+---
+k3s_unit: k3s-agent
+
+kubelet_reserved:
+  system: {cpu: 100m, memory: 512Mi}
+  kube: {cpu: 100m, memory: 512Mi}
+
+# Nothing on a worker is for the internet but tailscaled.
+edge_firewall_tcp_ports: []

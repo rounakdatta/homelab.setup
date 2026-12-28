@@ -11,13 +11,12 @@ image:
   repository: ghcr.io/rounakdatta/le-zepp-lean
   tag: "0.5.2"
 
-# The image is private (github.com/rounakdatta/le-zepp-lean). The ghcr-pull Secret is
-# built by deploy-stuff.yml from the GHCR_READ_TOKEN repository secret, as for applet.
+# The image is private (github.com/rounakdatta/le-zepp-lean).
 imagePullSecrets:
   - name: ghcr-pull
 
 # The bearer token the phone-side relay sends, synced from Bitwarden
-# (lezepplean/token) by ansible/playbook.yml.
+# (lezepplean/token, kubernetes/secrets.toml).
 secret:
   create: false
   existingSecret: lezepplean-credentials
@@ -54,7 +53,7 @@ env:
 
 # Lyrics in a script the watch can't draw (Hindi, Bengali, Tamil, Telugu, ...) are written in
 # English letters by Claude through auth2api, in-cluster; its key is already a Secret in this
-# namespace (ansible/playbook.yml: auth2api-credentials).
+# namespace (auth2api-credentials).
 extraEnv:
   - name: LEZEPPLEAN_LLM_KEY
     valueFrom:

@@ -1,0 +1,49 @@
+name: Reach the cluster
+description: Joins the tailnet as tag:ci, hides its addresses from this public log, and sets up `ssh control` and kubectl
+
+# The job needs `id-token: write`: GitHub vouches for the run to Tailscale, so no Tailscale key is
+# stored in this repository.
+inputs:
+  tailscale-client-id:
+    description: The federated identity's client id
+    required: true
+  control:
+    description: Machine name of the control plane
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+      with:
+        oauth-client-id: ${{ inputs.tailscale-client-id }}
+        audience: api.tailscale.com/${{ inputs.tailscale-client-id }}
+        tags: tag:ci
+
+    - name: Set up ssh and kubectl
+      shell: bash
+      env:
+        CONTROL: ${{ inputs.control }}
+      run: |
+        mkdir -p -m 700 ~/.ssh
+        cat >> ~/.ssh/config <<END
+        Host control
+          HostName $CONTROL
+          User root
+          # The tailnet has already proved which machine answers.
+          StrictHostKeyChecking no
+          UserKnownHostsFile /dev/null
+          LogLevel ERROR
+          # One connection for the whole job.
+          ControlMaster auto
+          ControlPath ~/.ssh/%C
+          ControlPersist yes
+          ServerAliveInterval 30
+        END
+        ssh -fN control
+
+        mkdir -p ~/.kube
+        # (a new machine has none yet)
+        ssh control 'cat /etc/rancher/k3s/k3s.yaml 2>/dev/null || true' | sed "s|//127.0.0.1:|//$CONTROL:|" > ~/.kube/config
+        chmod 600 ~/.kube/config
+        .github/scripts/mask-addresses.sh

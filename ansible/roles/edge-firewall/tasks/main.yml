@@ -21,7 +21,7 @@
 
 - name: Find the public interface (the one with the default route)
   ansible.builtin.set_fact:
-    edge_firewall_interface: "{{ ansible_default_ipv4.interface | default('') }}"
+    edge_firewall_interface: "{{ ansible_facts.default_ipv4.interface | default('') }}"
   no_log: true
 
 - name: Refuse to filter an interface that is not the public one
@@ -121,7 +121,7 @@
 # sshd has to say its name, because systemd holds port 22 open without it.
 - name: The public ports still answer
   ansible.builtin.wait_for:
-    host: "{{ ansible_default_ipv4.address }}"
+    host: "{{ ansible_facts.default_ipv4.address }}"
     port: "{{ item }}"
     search_regex: "{{ 'SSH-' if item == 22 else omit }}"
     timeout: 30

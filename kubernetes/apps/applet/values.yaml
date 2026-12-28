@@ -3,9 +3,7 @@ image:
   repository: ghcr.io/rounakdatta/applet
   tag: "0.2.1"
 
-# The image is private (github.com/rounakdatta/applet). deploy-stuff.yml builds
-# this ghcr-pull Secret from the GHCR_READ_TOKEN repository secret (interim,
-# like itineris-google-maps).
+# The image is private (github.com/rounakdatta/applet).
 imagePullSecrets:
   - name: ghcr-pull
 
@@ -63,8 +61,8 @@ phoneDefaults:
       memory: 512Mi
     limits:
       memory: 3Gi
-  # The Paris worker has the binder module (binder=true in deploy-infra's
-  # inventory runs the `binder` role there). Same nulled default as above.
+  # The Paris worker has the binder module (ansible/inventory.yml, `binder`).
+  # Same nulled default as above.
   nodeSelector:
     homelab.setup/city: paris
     node-role.kubernetes.io/control-plane: null

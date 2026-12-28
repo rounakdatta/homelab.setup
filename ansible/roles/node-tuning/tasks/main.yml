@@ -1,31 +1,34 @@
 ---
-# Memory and CPU tuning for the control-plane host: 6 CPUs, 16 GB, no disk
-# swap, running k3s (API server + etcd) beside every app. Every task takes
-# effect live, restarts neither k3s nor any pod, and is idempotent. That makes
-# it safe to run at any time, and on a fresh machine it runs before k3s is
-# installed.
+# Memory and CPU tuning for machines of 16 GB without a disk swap that run k3s
+# beside every app. Every task takes effect live, restarts neither k3s nor any
+# pod, and is idempotent. That makes it safe to run at any time, and on a fresh
+# machine it runs before k3s is installed.
 #
-# Why (2026-09-29): with CPU pressure at 70-90% the node had no headroom. k3s
-# crash-looped with "apiserver panic: context deadline exceeded" (etcd
-# starved) and the host rebooted. The facts behind each number are in the
-# "memory plan" sections of cluster-status.yml's node doctor.
+# Why (2026-09-29): with CPU pressure at 70-90% the control plane had no
+# headroom. k3s crash-looped with "apiserver panic: context deadline exceeded"
+# (etcd starved) and the host rebooted. cluster-status.yml shows how it is now.
+
+# zram, and binder for the phones, are among a kernel's extra modules, and the
+# kernel of a small cloud image comes without. This installs them for the one that
+# runs now, and linux-image-generic brings them along with every later one: Paris
+# had a new kernel waiting for its next boot that lacked both.
+- name: The kernel's extra modules
+  ansible.builtin.apt:
+    name: ["linux-modules-extra-{{ ansible_facts.kernel }}", linux-image-generic]
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
 
 # Compressed swap in RAM. The kernel moves only cold anonymous pages there
 # (idle processes, data loaded once and never touched again), compressed about
 # 3:1 with zstd. Hot memory stays in RAM, and a burst finds free RAM instead of
 # pushing the node into thrashing, which is what starves etcd.
 #
-# Pods keep memory.swap.max=0 (the kubelet's default NoSwap) until the kubelet
-# is set to LimitedSwap. Host services, k3s included, use the swap right away.
-# k3s already runs the kubelet with failSwapOn=false, so the kubelet keeps
-# starting with swap on.
-- name: Install the zram generator
-  ansible.builtin.apt:
-    name: systemd-zram-generator
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-
+# The host's services, k3s included, use the swap right away. Pods do in
+# proportion to what they request (LimitedSwap, roles/k3s). k3s already runs the
+# kubelet with failSwapOn=false, so it keeps starting with swap on.
+#
+# The settings come before the package, which may start a device as it is installed.
 - name: One zram swap device, half the size of RAM, zstd
   ansible.builtin.copy:
     dest: /etc/systemd/zram-generator.conf
@@ -38,6 +41,10 @@
       zram-size = ram / 2
       compression-algorithm = zstd
       swap-priority = 100
+
+- name: Install the zram generator
+  ansible.builtin.apt:
+    name: systemd-zram-generator
 
 - name: Activate the zram swap device
   ansible.builtin.systemd:
@@ -117,6 +124,7 @@
 - name: Report swap, memory settings and CPU weights
   ansible.builtin.shell: |
     swapon --show
+    echo "zram0 compresses with: $(cat /sys/block/zram0/comp_algorithm)"
     sysctl vm.swappiness vm.page-cluster vm.watermark_scale_factor fs.inotify.max_user_instances fs.inotify.max_user_watches
     echo "system.slice cpu.weight=$(cat /sys/fs/cgroup/system.slice/cpu.weight) kubepods.slice cpu.weight=$(cat /sys/fs/cgroup/kubepods.slice/cpu.weight 2>/dev/null)"
   register: node_tuning_report

@@ -16,13 +16,17 @@ since the vendored copy is what deploys.
 No third-party imports on purpose -- this has to run on a bare python3, in CI
 and on any machine, without a pip install standing between you and a check.
 
-  charts-lock.py --write    regenerate kubernetes/charts.lock
+  charts-lock.py --write    after a chart's `version:` changed (`make charts`):
+                            fetch it, drop the old one, regenerate
+                            kubernetes/charts.lock
   charts-lock.py --check    verify the tree against it (exit 1 on mismatch)
 """
 
 import argparse
 import hashlib
 import pathlib
+import shutil
+import subprocess
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -33,8 +37,7 @@ FIELDS = ("path", "chart", "version", "repo", "sha256")
 HEADER = """\
 # Provenance for the vendored Helm charts under kubernetes/**/charts/.
 #
-# GENERATED -- do not edit by hand. Regenerate with:
-#   python3 .github/scripts/charts-lock.py --write
+# GENERATED -- do not edit by hand. Regenerate with `make charts`.
 #
 # `sha256` is a content hash of the vendored directory, not an upstream
 # digest: it answers "has this tree been altered since it was vendored?",
@@ -100,6 +103,17 @@ def chart_dirs():
             yield chart, kustomization
 
 
+def fetch():
+    """Vendors every chart the kustomizations name, and drops the versions they no longer do."""
+    # kustomize puts a chart it does not find under charts/ there, as <name>-<version>.
+    subprocess.run(["kustomize", "build", "--enable-helm", KUBE_DIR], cwd=REPO_ROOT, check=True, stdout=subprocess.DEVNULL)
+    for chart_dir, kustomization in list(chart_dirs()):
+        named = [f"{e.get('name')}-{e.get('version')}" for e in parse_block_seq(kustomization.read_text(), "helmCharts")]
+        if chart_dir.name not in named:
+            shutil.rmtree(chart_dir)
+            print(f"dropped {chart_dir.relative_to(REPO_ROOT)}")
+
+
 def content_hash(chart_dir):
     """Deterministic hash over every file's path and contents."""
     digest = hashlib.sha256()
@@ -157,6 +171,8 @@ def main():
     mode.add_argument("--check", action="store_true", help="verify against it")
     args = ap.parse_args()
 
+    if args.write:
+        fetch()
     entries = build()
     rel_lock = LOCK_PATH.relative_to(REPO_ROOT)
 
@@ -167,7 +183,7 @@ def main():
 
     if not LOCK_PATH.exists():
         print(f"ERROR: {rel_lock} is missing.")
-        print("Run: python3 .github/scripts/charts-lock.py --write")
+        print("Run: make charts")
         return 1
 
     locked = {e["path"]: e for e in parse_block_seq(LOCK_PATH.read_text(), "charts")}
@@ -193,9 +209,7 @@ def main():
         print("\n".join(problems))
         print(
             "\nA vendored chart is an upstream artifact and is not edited in place.\n"
-            "If you bumped a chart version, re-render and refresh the lock:\n"
-            "  kustomize build --enable-helm kubernetes/ >/dev/null\n"
-            "  python3 .github/scripts/charts-lock.py --write\n"
+            "If you bumped a chart version, run `make charts` and commit the result.\n"
             "If you changed no chart, something altered one -- check the diff."
         )
         return 1

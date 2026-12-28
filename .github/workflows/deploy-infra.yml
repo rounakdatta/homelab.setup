@@ -1,192 +1,53 @@
 name: Deploy infrastructure
 
-# Run manually when setting up a new machine
-# Regular deployments use deploy-stuff.yml
-#
-# PREREQUISITE (one-time on new VM):
-#   1. SSH into VM via console or temporary key
-#   2. curl -fsSL https://tailscale.com/install.sh | sh
-#   3. sudo tailscale up --ssh
-#   4. Then run this workflow
-
+# Sets the machines up as ansible/ says: k3s, Traefik's doors, the firewall, memory. By hand, when
+# something there changed or a machine is new (README, "A new machine"). A run that finds nothing
+# to change changes nothing. When k3s's own settings changed, it restarts k3s: containers keep
+# running, the API is away for a minute or two.
 on:
   workflow_dispatch:
     inputs:
       tags:
-        description: 'Ansible tags to run (infra = everything; e.g. node-tuning for just that role)'
-        type: string
-        default: 'infra'
+        description: 'Which role'
+        type: choice
+        options: [all, node-tuning, disk-hygiene, tailscale-link, binder, k3s, traefik, edge-firewall, ssh-keys-only]
       limit:
-        description: 'Ansible host limit (all, control or worker)'
-        type: string
-        default: 'all'
+        description: 'Which machines: all, control, worker, or one by its name in ansible/inventory.yml'
+        default: all
 
-# One at a time: a host may have new firewall rules on trial.
+# Never while deploy-stuff.yml applies something.
 concurrency:
-  group: deploy-infra
-  cancel-in-progress: false
+  group: cluster
+  queue: max # (else a run that waits is cancelled by the next one that does)
 
-# id-token: GitHub vouches for this run to Tailscale, so no key is stored here.
 permissions:
   contents: read
-  id-token: write
+  id-token: write # (how the job joins the tailnet)
 
 jobs:
-  setup:
+  infra:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Tailscale
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+      - uses: ./.github/actions/cluster
         with:
-          oauth-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
-          audience: api.tailscale.com/${{ secrets.TAILSCALE_CLIENT_ID }}
-          tags: tag:ci
-
-      # Public logs: hide tailnet and node addresses from everything after this.
-      - name: Mask addresses in this public log
-        run: .github/scripts/mask-addresses.sh
-
-      - name: Configure Ansible for Tailscale SSH
-        run: |
-          # Create a wrapper script that translates SSH calls to tailscale ssh
-          cat > /tmp/tailscale-ssh-wrapper << 'WRAPPER'
-          #!/bin/bash
-          # Wrapper to make tailscale ssh work with Ansible
-          # Ansible passes: ssh -o User="root" -o OtherOpt=val hostname 'command'
-          # We need: tailscale ssh root@hostname 'command'
-
-          host=""
-          user=""
-          cmd=""
-          skip_next=false
-          next_is_opt=false
-
-          for arg in "$@"; do
-            if $skip_next; then
-              skip_next=false
-              continue
-            fi
-            if $next_is_opt; then
-              # Parse -o 'Option=value' or -o 'Option="value"'
-              if [[ "$arg" == User=* ]]; then
-                user="${arg#User=}"
-                user="${user//\"/}"  # Remove quotes
-              fi
-              next_is_opt=false
-              continue
-            fi
-
-            case "$arg" in
-              -o)
-                next_is_opt=true
-                ;;
-              -o*)
-                # Handle -oUser=root format
-                opt="${arg#-o}"
-                if [[ "$opt" == User=* ]]; then
-                  user="${opt#User=}"
-                  user="${user//\"/}"
-                fi
-                ;;
-              -l)
-                skip_next=true
-                ;;
-              -l*)
-                user="${arg#-l}"
-                ;;
-              -i|-F|-p|-L|-R|-D|-W|-S|-E|-J|-B)
-                skip_next=true
-                ;;
-              -i*|-F*|-p*)
-                ;;
-              -[CvqTtNfngAKXYG]*)
-                ;;
-              -*)
-                ;;
-              *)
-                if [[ -z "$host" ]]; then
-                  host="$arg"
-                else
-                  cmd="$arg"
-                fi
-                ;;
-            esac
-          done
-
-          # Construct user@host if user was specified via -o User= or -l
-          if [[ -n "$user" && "$host" != *@* ]]; then
-            host="${user}@${host}"
-          fi
-
-          if [[ -n "$cmd" ]]; then
-            exec tailscale ssh "$host" "$cmd"
-          else
-            exec tailscale ssh "$host"
-          fi
-          WRAPPER
-          chmod +x /tmp/tailscale-ssh-wrapper
-
-          # Configure Ansible to use the wrapper
-          cat > ~/.ansible.cfg << 'EOF'
-          [defaults]
-          host_key_checking = False
-          remote_tmp = /tmp/.ansible/tmp
-
-          [ssh_connection]
-          ssh_executable = /tmp/tailscale-ssh-wrapper
-          transfer_method = piped
-          pipelining = True
-          EOF
+          tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          control: ${{ secrets.CONTROL_MACHINE_NAME }}
 
       - name: Install Ansible
-        run: |
-          pip install ansible
-          ansible-galaxy collection install -r ansible/requirements.yml
+        run: pip install --quiet "ansible-core==2.22.*"
 
-      - name: Fetch K3s node token from control plane
-        env:
-          CONTROL_MACHINE_NAME: ${{ secrets.CONTROL_MACHINE_NAME }}
-        run: |
-          # Token may not exist yet on first run (control plane not set up);
-          # the agent role will fail gracefully if so
-          K3S_NODE_TOKEN=$(tailscale ssh root@${CONTROL_MACHINE_NAME} "cat /var/lib/rancher/k3s/server/node-token 2>/dev/null" || echo "")
-          echo "::add-mask::${K3S_NODE_TOKEN}"
-          echo "K3S_NODE_TOKEN=${K3S_NODE_TOKEN}" >> $GITHUB_ENV
-
-      - name: Run Ansible infrastructure setup
+      # No -v: this log is public, and it would show every answer in full.
+      - name: Set the machines up
+        working-directory: ansible
         env:
           CONTROL_MACHINE_NAME: ${{ secrets.CONTROL_MACHINE_NAME }}
           WORKER_MACHINE_NAME: ${{ secrets.WORKER_MACHINE_NAME }}
           WORKER_PARIS_MACHINE_NAME: ${{ secrets.WORKER_PARIS_MACHINE_NAME }}
-          K3S_NODE_TOKEN: ${{ env.K3S_NODE_TOKEN }}
           TAGS: ${{ inputs.tags }}
           LIMIT: ${{ inputs.limit }}
-        run: |
-          cat > /tmp/inventory << EOF
-          [control]
-          ${CONTROL_MACHINE_NAME} ansible_user=root node_labels="{'homelab.setup/region': 'singapore', 'homelab.setup/city': 'singapore'}"
+        run: ansible-playbook playbook.yml --tags "$TAGS" --limit "$LIMIT"
 
-          [worker]
-          ${WORKER_MACHINE_NAME} ansible_user=root tailscale_mtu=1200 node_labels="{'homelab.setup/region': 'india', 'homelab.setup/city': 'rishra'}"
-          EOF
-          # The Paris VPS (Ubuntu): runs applet's phones, so it also gets binder.
-          if [ -n "${WORKER_PARIS_MACHINE_NAME}" ]; then
-            echo "${WORKER_PARIS_MACHINE_NAME} ansible_user=root binder=true public_address=true node_labels=\"{'homelab.setup/region': 'france', 'homelab.setup/city': 'paris'}\"" >> /tmp/inventory
-          fi
-
-          ANSIBLE_CONFIG=~/.ansible.cfg ansible-playbook ansible/playbook.yml -i /tmp/inventory --tags "${TAGS}" --limit "${LIMIT}" -v
-
-      - name: Verify infrastructure
-        env:
-          CONTROL_MACHINE_NAME: ${{ secrets.CONTROL_MACHINE_NAME }}
-        run: |
-          mkdir -p ~/.kube
-          tailscale ssh root@${CONTROL_MACHINE_NAME} "cat /etc/rancher/k3s/k3s.yaml" > ~/.kube/config
-          sed -i "s|https://127.0.0.1:6443|https://${CONTROL_MACHINE_NAME}:6443|g" ~/.kube/config
-
-          kubectl get nodes --show-labels
-          kubectl get pods -A
+      - name: The nodes now
+        run: ssh control k3s kubectl get nodes

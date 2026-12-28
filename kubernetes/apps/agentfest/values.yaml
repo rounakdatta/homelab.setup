@@ -39,7 +39,7 @@ paseo:
   # fail, including in a chat moved to Codex from Claude.
   codexDefaultMode: full-access
 
-  # Synced from Bitwarden `agentfest/paseo_password` by the secrets play. The
+  # Synced from Bitwarden `agentfest/paseo_password` (kubernetes/secrets.toml). The
   # same value goes into the Paseo app when pairing.
   password:
     existingSecret: agentfest-auth
@@ -69,7 +69,7 @@ ssh:
 
 # festie's 10Gi, on the 16 GB node it no longer shares (festie was retired
 # on 5 Oct 2026). Since 27 Nov the kubelet runs with singleProcessOOMKill
-# (node-maintenance kubelet_memory_safety): reaching the cap kills only the
+# (ansible/roles/k3s): reaching the cap kills only the
 # largest process, not every agent, terminal and gpg-agent with it. With
 # LimitedSwap the pod may also page ~1 GiB of cold memory out to the zram (its
 # 2Gi request's share).

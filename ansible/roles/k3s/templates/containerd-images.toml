@@ -1,0 +1,17 @@
+# Managed by homelab.setup (ansible/roles/k3s).
+version = 3
+
+# containerd measures every container's own files again and again, every 10 s by default, and one
+# with 380,000 of them kept a whole CPU busy. Every 10 minutes is enough for what reads it.
+# An import replaces the whole section, so the rest of it is here too, as k3s writes it.
+[plugins.'io.containerd.cri.v1.images']
+  stats_collect_period = 600
+  snapshotter = "overlayfs"
+  disable_snapshot_annotations = true
+  use_local_image_pull = true
+
+[plugins.'io.containerd.cri.v1.images'.pinned_images]
+  sandbox = "rancher/mirrored-pause:3.6"
+
+[plugins.'io.containerd.cri.v1.images'.registry]
+  config_path = "/var/lib/rancher/k3s/agent/etc/containerd/certs.d"

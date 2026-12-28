@@ -33,6 +33,6 @@ snapshotsEnabled: false
 deployNodeAgent: true
 
 # velero-credentials is referenced per-BSL, not mounted globally on the deployment;
-# the secret itself is synced from Bitwarden by the ansible secrets play
+# the secret itself is synced from Bitwarden (kubernetes/secrets.toml)
 credentials:
   useSecret: false

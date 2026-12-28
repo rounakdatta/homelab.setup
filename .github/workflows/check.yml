@@ -1,0 +1,56 @@
+name: Check
+
+# What can be known about a change before it is merged. Needs no secret and reaches no machine.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The vendored charts are as they were fetched
+        run: .github/scripts/charts-lock.py --check
+
+      - name: Install helm and kustomize
+        run: .github/scripts/install-tools.sh helm kustomize
+
+      - name: What this changes in the cluster (see the run's summary)
+        run: .github/scripts/render-diff.sh "origin/${{ github.base_ref || 'main' }}"
+
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell scripts
+        run: git ls-files '*.sh' ansible/roles/*/files | grep -v /charts/ | xargs grep -lE '^#!.*\b(ba)?sh' | xargs shellcheck --severity=warning
+
+      - name: Workflows, and that every script they name is there
+        run: |
+          .github/scripts/install-tools.sh actionlint
+          ~/.local/bin/actionlint -ignore 'unexpected key "queue" for "concurrency"'  # (it does not know this one yet)
+          grep -rhoE '\.github/scripts/[a-z-]+\.(sh|py)' .github/workflows .github/actions Makefile | sort -u | xargs ls
+
+      - name: Tests
+        run: |
+          python3 -m unittest discover -s .github/scripts -p 'test_*.py'
+          python3 kubernetes/apps/agentfest/tidy/test_tidy.py
+          bash ansible/roles/disk-hygiene/tests/test.sh
+
+      - name: The playbook reads
+        working-directory: ansible
+        run: |
+          pip install --quiet "ansible-core==2.22.*"
+          ansible-playbook playbook.yml --syntax-check

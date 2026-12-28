@@ -1,0 +1,32 @@
+---
+# kubernetes/infrastructure/local-path declares the volume provisioner instead: k3s's own would have
+# a deleted claim take its data along.
+- name: Folder for k3s's own manifests
+  ansible.builtin.file:
+    path: /var/lib/rancher/k3s/server/manifests
+    state: directory
+    mode: "0700"
+
+- name: Leave k3s's volume provisioner out
+  ansible.builtin.copy:
+    dest: /var/lib/rancher/k3s/server/manifests/local-storage.yaml.skip
+    content: ""
+    mode: "0600"
+
+- name: Install the server
+  ansible.builtin.shell: >-
+    curl -sfL https://get.k3s.io | sh -s - server --cluster-init
+    --node-ip={{ host_tailscale_ip }} --bind-address={{ host_tailscale_ip }} --advertise-address={{ host_tailscale_ip }}
+    --flannel-iface=tailscale0 --write-kubeconfig-mode=644
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+  when: not k3s_binary.stat.exists
+  no_log: true
+
+- name: Its node is ready
+  ansible.builtin.command: k3s kubectl wait --for=condition=Ready node/{{ inventory_hostname }} --timeout=60s
+  register: k3s_ready
+  changed_when: false
+  until: k3s_ready is succeeded
+  retries: 5
+  delay: 10

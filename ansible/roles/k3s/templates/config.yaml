@@ -1,0 +1,14 @@
+# Managed by homelab.setup (ansible/roles/k3s).
+node-name: {{ inventory_hostname }}
+resolv-conf: /etc/rancher/k3s/resolv.conf
+{% if k3s_unit == 'k3s' %}
+# In etcd. The key is in /var/lib/rancher/k3s/server/cred/encryption-config.json; a new cluster
+# makes its own and gets every Secret from Bitwarden again, so there is none to carry along.
+secrets-encryption: true
+# With one control plane there is nothing to elect. Yet each of these three renews a lease every few
+# seconds, and k3s exits when one cannot for ten, as when the disk or the CPU is busy. (k3s turns
+# this off by itself where it can only be alone, with SQLite.) A second control plane needs it back.
+kube-controller-manager-arg: [leader-elect=false]
+kube-scheduler-arg: [leader-elect=false]
+kube-cloud-controller-manager-arg: [leader-elect=false]
+{% endif %}

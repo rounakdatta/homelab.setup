@@ -38,7 +38,7 @@ spec:
     # little room to reach back past a problem that went unspotted for a while.
     # A TTL is kept rather than dropped so R2 storage stays bounded -- expiry is
     # the one deliberate exception to the "never auto-delete data" invariant
-    # enforced in .github/workflows/deploy-stuff.yml, because unbounded backup
+    # enforced in .github/scripts/deploy.py, because unbounded backup
     # growth has a real cost.
     ttl: 2160h
     # Use the default (R2) storage location

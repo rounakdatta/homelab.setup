@@ -12,13 +12,6 @@ namespace: apps
 #
 # No chart of its own, so app-template, the same as auth2api. One release, two
 # controllers (hub, node); see values.yaml.
-#
-# Bumping app-template is two lines AND a re-render:
-#
-#   kustomize build --enable-helm kubernetes/ >/dev/null
-#   git rm -r kubernetes/apps/warren/charts/app-template-<old>/
-#   git add kubernetes/apps/warren/charts/app-template-<new>/
-#   python3 .github/scripts/charts-lock.py --write
 helmCharts:
   - name: app-template
     # OCI, not the retired bjw-s GitHub Pages repo (see auth2api).

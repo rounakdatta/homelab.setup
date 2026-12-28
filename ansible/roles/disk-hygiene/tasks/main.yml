@@ -1,5 +1,5 @@
 ---
-# Disk hygiene for the control-plane host: a daily timer that removes the
+# Disk hygiene for every machine: a daily timer that removes the
 # container images no container on the node uses, once they are a few days
 # old. Of the regenerable data on this disk, they are the one kind nothing
 # else bounds:
@@ -8,9 +8,9 @@
 # - rotated logs: logrotate keeps four weeks;
 # - finished pods: their CronJobs' history limits;
 # - container images: the kubelet removes unused ones only once the disk is
-#   85% full, and then only down to 80%. On 24 Nov 2026, 153 of 201 images
-#   were unused (15 old agentfest versions alone took ~35 GB), so the disk sat
-#   above 80% with a real fill hidden behind them.
+#   85% full, and then only down to 80%. On 24 Nov 2026, 153 of 201 images on
+#   the control plane were unused (15 old agentfest versions alone took ~35 GB),
+#   so the disk sat above 80% with a real fill hidden behind them.
 # Nothing here deletes files, volumes or logs; images go through the runtime.
 # Takes effect live and restarts nothing. Dry run until disk_hygiene_dry_run
 # is false. Run it now, or a dry run, with node-maintenance.yml.

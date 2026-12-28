@@ -1,194 +1,34 @@
 name: Cluster status (read-only)
 
-# Diagnostics on demand: nodes and their conditions, every pod that is not
-# Running with the events behind it, PV node affinity, recent events, usage.
-# Every command is a get, describe or top -- this workflow never mutates
-# anything. It exists because the deploy log's pod listing is otherwise the
-# only view of the cluster from outside the tailnet.
-
+# How the control plane and the cluster are, on demand. Changes nothing.
 on:
   workflow_dispatch:
     inputs:
       namespace:
-        description: 'Namespace whose non-running pods get described'
-        required: false
-        default: 'apps'
-        type: string
+        description: 'Namespace whose pods are described when they do not run'
+        default: apps
 
-# id-token: GitHub vouches for this run to Tailscale, so no key is stored here.
 permissions:
   contents: read
-  id-token: write
+  id-token: write # (how the job joins the tailnet)
 
 jobs:
   status:
     runs-on: ubuntu-latest
     steps:
-      # Only the masking script; no token is left in the workspace.
-      - name: Checkout (scripts only)
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/cluster
         with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
+          tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
+          control: ${{ secrets.CONTROL_MACHINE_NAME }}
 
-      - name: Setup Tailscale
-        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
-        with:
-          oauth-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
-          audience: api.tailscale.com/${{ secrets.TAILSCALE_CLIENT_ID }}
-          tags: tag:ci
+      # First, as it needs no API server.
+      - name: The control plane
+        run: ssh control bash -s < .github/scripts/node-doctor.sh
 
-      # Public logs: hide tailnet and node addresses from everything after this.
-      - name: Mask addresses in this public log
-        run: .github/scripts/mask-addresses.sh
-
-      # Node-level view of the control plane, over Tailscale SSH, BEFORE any
-      # kubectl call: when the API server itself is flapping this is the only
-      # step that can still say why (memory, disk, k3s restarts, OOM kills).
-      # Read-only: status, journal and dmesg reads, nothing is changed.
-      - name: Control-plane node doctor
+      - name: The cluster
+        if: ${{ !cancelled() }}
         env:
-          CONTROL: ${{ secrets.CONTROL_MACHINE_NAME }}
-        run: |
-          tailscale ssh "root@${CONTROL}" 'bash -s' <<'EOS' || echo "(node doctor could not complete)"
-            set +e
-            echo "== uptime / load ==";        uptime
-            echo "== memory (MB) ==";          free -m
-            echo "== disk ==";                 df -h / /var/lib/rancher 2>/dev/null | sed 1q; df -h / /var/lib/rancher 2>/dev/null | tail -n +2 | sort -u
-            echo "== k3s service ==";          systemctl is-active k3s; systemctl show k3s -p NRestarts -p ActiveEnterTimestamp -p ExecMainStartTimestamp
-            echo "== api port ==";             (ss -ltn 2>/dev/null || netstat -ltn) | grep -c ':6443 ' | sed 's/^/listeners on 6443: /'
-            echo "== k3s journal: errors in the last 2h (tail) =="
-            journalctl -u k3s --since '-2 hours' --no-pager 2>/dev/null | grep -iE 'panic|fatal|oom|out of memory|failed to|timed out|leader|etcd|sqlite|database|certificate' | tail -40
-            echo "== pressure stall (PSI: % of time tasks waited) =="
-            for r in cpu io memory; do printf '%s: ' "$r"; cat /proc/pressure/$r 2>/dev/null | head -1; done
-            echo "== etcd disk latency (avg ms over the process lifetime) =="
-            curl -s --max-time 5 http://127.0.0.1:2381/metrics 2>/dev/null | awk '/^etcd_disk_wal_fsync_duration_seconds_(sum|count)/ {f[$1]=$2} /^etcd_disk_backend_commit_duration_seconds_(sum|count)/ {c[$1]=$2} END { if (f["etcd_disk_wal_fsync_duration_seconds_count"]>0) printf "wal fsync avg %.1f ms over %d\n", 1000*f["etcd_disk_wal_fsync_duration_seconds_sum"]/f["etcd_disk_wal_fsync_duration_seconds_count"], f["etcd_disk_wal_fsync_duration_seconds_count"]; if (c["etcd_disk_backend_commit_duration_seconds_count"]>0) printf "backend commit avg %.1f ms over %d\n", 1000*c["etcd_disk_backend_commit_duration_seconds_sum"]/c["etcd_disk_backend_commit_duration_seconds_count"], c["etcd_disk_backend_commit_duration_seconds_count"] }'
-            echo "== disk: rotational flag, and who is doing I/O (5 s sample) =="
-            cat /sys/block/vda/queue/rotational 2>/dev/null | sed 's/^/vda rotational: /'
-            if command -v iotop >/dev/null; then iotop -b -o -n 2 -d 5 2>/dev/null | grep -vE '^Total|^Actual|^Current' | head -14; elif command -v pidstat >/dev/null; then pidstat -d 5 1 2>/dev/null | sort -k6 -n -r | head -12; else
-              # no iotop/pidstat: sample /proc/<pid>/io write_bytes over 5 s for the busiest processes
-              for p in /proc/[0-9]*; do r1=$(awk '/^read_bytes/{print $2}' $p/io 2>/dev/null); w1=$(awk '/^write_bytes/{print $2}' $p/io 2>/dev/null); [ -n "$w1" ] && echo "$(basename $p) $r1 $w1"; done > /tmp/io1; sleep 5
-              for p in /proc/[0-9]*; do r2=$(awk '/^read_bytes/{print $2}' $p/io 2>/dev/null); w2=$(awk '/^write_bytes/{print $2}' $p/io 2>/dev/null); [ -n "$w2" ] && echo "$(basename $p) $r2 $w2"; done > /tmp/io2
-              join /tmp/io1 /tmp/io2 | awk '{ d=($4-$2)+($5-$3); if (d>0) printf "%d %s\n", d/1048576, $1 }' | sort -n -r | head -10 | while read mb pid; do echo "${mb} MB/5s  pid ${pid}  $(tr '\0' ' ' < /proc/${pid}/cmdline 2>/dev/null | cut -c1-90)"; done
-              rm -f /tmp/io1 /tmp/io2
-            fi
-            echo "== velero: backups in progress? (may fail if the API is down) =="
-            timeout 20 k3s kubectl -n velero get backups --sort-by=.status.startTimestamp -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,START:.status.startTimestamp' 2>/dev/null | tail -4
-            echo "== why k3s exited (last restarts, with the lines just before) =="
-            journalctl -u k3s --since '-3 hours' --no-pager 2>/dev/null | grep -B4 -E 'k3s.service: (Main process exited|Failed with result|Scheduled restart)' | grep -vE 'request stats|took too long' | tail -30
-            echo "== kernel OOM / task kills (tail) =="
-            dmesg -T 2>/dev/null | grep -iE 'oom|out of memory|killed process' | tail -12
-            echo "== top processes by memory =="
-            top -bn1 -o %MEM 2>/dev/null | sed -n '7,18p'
-            echo "== top processes by cpu =="
-            top -bn1 -o %CPU 2>/dev/null | sed -n '7,14p'
-            # Facts the memory plan rests on: swap/zram support, what the kubelet
-            # reserves and enforces, cgroup limits and weights, and who holds memory
-            # outside the pods. Still read-only.
-            #
-            # This repository is public, and so are these logs. Nothing here may
-            # print listening ports, package versions or addresses.
-            echo "== memory plan: swap, zram, vm sysctls =="
-            swapon --show 2>/dev/null; echo "swap devices: $(tail -n +2 /proc/swaps | wc -l)"
-            echo "zram module: $(modinfo -F filename zram >/dev/null 2>&1 && echo present || echo MISSING)"
-            dpkg-query -W -f='${Package} ${Status}\n' systemd-zram-generator zram-tools 2>/dev/null
-            for p in systemd-zram-generator zram-tools; do printf '%s installable: %s\n' "$p" "$(apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [0-9]' && echo yes || echo no)"; done
-            sysctl vm.swappiness vm.overcommit_memory vm.min_free_kbytes vm.watermark_scale_factor vm.page-cluster 2>/dev/null
-            grep -E 'MemTotal|MemAvailable|SReclaimable|SUnreclaim|PageTables|Committed_AS' /proc/meminfo
-            echo "== memory plan: k3s and kubelet =="
-            systemctl show k3s -p MemoryCurrent -p MemoryPeak -p CPUWeight -p Slice 2>/dev/null
-            grep -hvE 'token|secret|password|key' /etc/rancher/k3s/config.yaml /etc/rancher/k3s/config.yaml.d/*.yaml 2>/dev/null | grep -v '^\s*$'
-            ls /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/ 2>/dev/null | sed 's/^/kubelet.conf.d: /'
-            timeout 20 k3s kubectl get --raw "/api/v1/nodes/$(hostname)/proxy/configz" 2>/dev/null \
-              | jq -c '.kubeletconfig | {failSwapOn, memorySwap, systemReserved, kubeReserved, evictionHard, evictionSoft, evictionSoftGracePeriod, enforceNodeAllocatable, cgroupDriver, singleProcessOOMKill, memoryThrottlingFactor, featureGates}' 2>/dev/null
-            for c in /sys/fs/cgroup/kubepods.slice /sys/fs/cgroup/kubepods /sys/fs/cgroup/system.slice /sys/fs/cgroup/system.slice/k3s.service /sys/fs/cgroup/user.slice; do
-              [ -d "$c" ] && echo "$c: memory.max=$(cat $c/memory.max) current=$(( $(cat $c/memory.current) / 1048576 ))MB swap.max=$(cat $c/memory.swap.max 2>/dev/null) cpu.weight=$(cat $c/cpu.weight 2>/dev/null)"
-            done
-            ls -la /var/lib/rancher/k3s/server/db/etcd/member/snap/db 2>/dev/null | awk '{printf "etcd db file: %.0f MB\n", $5/1048576}'
-            echo "== memory plan: host services outside the pods, by memory (MB, incl. page cache) =="
-            for u in $(systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}'); do
-              m=$(systemctl show -p MemoryCurrent --value "$u" 2>/dev/null); case "$m" in ''|*[!0-9]*) continue;; esac
-              echo "$(( m / 1048576 )) $u"
-            done | sort -rn | head -18
-            echo "== memory plan: pods by memory, and the node's requests =="
-            timeout 20 k3s kubectl top pods -A --sort-by=memory 2>/dev/null | head -22
-            timeout 20 k3s kubectl describe node "$(hostname)" 2>/dev/null | sed -n '/^Capacity:/,/^System Info:/p' | grep -E '^[A-Z]|memory|cpu:'
-            timeout 20 k3s kubectl describe node "$(hostname)" 2>/dev/null | sed -n '/Allocated resources:/,/Events:/p' | head -10
-            echo "== cpus ==";                 nproc
-            echo "== where the disk went (GB, depth 1; capped at 2 min each) =="
-            timeout 120 du -xBG -d1 /var/lib/rancher/k3s 2>/dev/null | sort -n | tail -6
-            # MB, not GB: -BG rounds every sub-gigabyte directory up to "1G", so a
-            # 2 MB PVC and a 900 MB one both read as 1G and the listing cannot
-            # answer "how big is this volume" at all.
-            timeout 120 du -xBM -d1 /var/lib/rancher/k3s/storage 2>/dev/null | sort -n | tail -12
-            timeout 120 du -xBG -d1 /var/lib/rancher/k3s/agent 2>/dev/null | sort -n | tail -4
-            echo "== biggest individual files on the PVCs (a directory total hides these) =="
-            timeout 120 find /var/lib/rancher/k3s/storage -xdev -maxdepth 3 -type f -size +20M \
-              -printf '%s\t%p\n' 2>/dev/null | sort -rn | head -12 \
-              | awk -F'\t' '{printf "%8.0f MB  %s\n", $1/1048576, $2}'
-            timeout 60 du -xsBM /var/log /var/lib/containerd /home /root /tmp /var/tmp /var/cache 2>/dev/null | sort -n
-            echo "== container images ==";     k3s crictl imagefsinfo 2>/dev/null | tr -d ' \n' | cut -c1-300; echo; k3s crictl images 2>/dev/null | wc -l | sed 's/^/images: /'
-            echo "== disk hygiene: the daily image cleanup's last runs (ansible/roles/disk-hygiene) =="
-            tail -n 4 /var/log/homelab-disk-hygiene.log 2>/dev/null || echo "(not installed)"
-            echo "== containers (name, state) =="
-            k3s crictl ps -a 2>/dev/null | awk 'NR>1 {print $(NF-2), $(NF-1), $NF}' | sort | head -60
-          EOS
-
-      - name: Fetch kubeconfig via Tailscale SSH
-        env:
-          CONTROL: ${{ secrets.CONTROL_MACHINE_NAME }}
-        run: |
-          mkdir -p ~/.kube
-          tailscale ssh "root@${CONTROL}" "cat /etc/rancher/k3s/k3s.yaml" > ~/.kube/config
-          sed -i "s|https://127.0.0.1:6443|https://${CONTROL}:6443|g" ~/.kube/config
-          kubectl cluster-info | head -1 || echo "(API server not answering)"
-
-      # Public logs: hide tailnet and node addresses from everything after this.
-      - name: Mask addresses in this public log
-        run: .github/scripts/mask-addresses.sh
-
-      - name: Nodes
-        continue-on-error: true
-        run: |
-          kubectl get nodes -o custom-columns='NODE:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,REASON:.status.conditions[?(@.type=="Ready")].reason,LAST-HEARTBEAT:.status.conditions[?(@.type=="Ready")].lastHeartbeatTime,MEM-PRESSURE:.status.conditions[?(@.type=="MemoryPressure")].status,DISK-PRESSURE:.status.conditions[?(@.type=="DiskPressure")].status,TAINTS:.spec.taints[*].key'
-          echo
-          kubectl get nodes -o custom-columns='NODE:.metadata.name,LABELS:.metadata.labels' | sed 's/map\[//; s/\]//; s/ /\n        /g'
-
-      - name: Pods that are not Running, with events
-        continue-on-error: true
-        env:
-          NS: ${{ inputs.namespace }}
-        run: |
-          kubectl get pods -A -o custom-columns='NAMESPACE:.metadata.namespace,NAME:.metadata.name,STATUS:.status.phase,NODE:.spec.nodeName,RESTARTS:.status.containerStatuses[*].restartCount' | grep -vE ' (Running|Succeeded) ' || true
-          echo
-          for p in $(kubectl -n "$NS" get pods -o json | jq -r '.items[] | select(.status.phase != "Running" or .metadata.deletionTimestamp != null) | .metadata.name'); do
-            echo "=================== $p ==================="
-            kubectl -n "$NS" describe pod "$p" | sed -n '/^Node:/p; /^Status:/p; /^Reason:/p; /^Events:/,$p'
-            echo
-          done
-
-      # Run from the prober's own pod, so a NetworkPolicy that shuts the prober
-      # out fails here too. Check ids, states and workload names only: no hosts,
-      # no URLs. Red when something runs with no check or a discovered check fails.
-      - name: Monitoring (nightwatch discovery)
-        continue-on-error: true
-        run: timeout 120 kubectl -n apps exec deploy/nightwatch-prober -- /prober -discover -once -config=/config/checks.yaml
-
-      - name: Volumes and where they live
-        continue-on-error: true
-        run: |
-          kubectl get pv -o custom-columns='PV:.metadata.name,CLAIM:.spec.claimRef.namespace/.spec.claimRef.name,NODE-AFFINITY:.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0],PHASE:.status.phase,SIZE:.spec.capacity.storage'
-          echo
-          kubectl get pvc -A
-
-      - name: Recent events
-        continue-on-error: true
-        run: kubectl get events -A --sort-by=.lastTimestamp | tail -45
-      - name: itineris admin (startup + background jobs; filtered, identities hidden)
-        run: kubectl -n apps logs deploy/itineris-admin --tail=200 2>/dev/null | grep -E '^itineris admin on|backfill|places|looked up' | sed -E 's/allowlist=.*/allowlist=(hidden)/' || true
-
-      - name: Resource usage
-        run: |
-          kubectl top nodes || true
-          echo
-          kubectl describe nodes | grep -A8 '^Allocated resources:' || true
+          NAMESPACE: ${{ inputs.namespace }}
+        run: .github/scripts/cluster-report.sh "$NAMESPACE"

@@ -1,30 +1,30 @@
-# Homelab Setup Makefile
-# Requires: .env file with CONTROL_MACHINE_NAME, WORKER_MACHINE_NAME, BW_CLIENTID, BW_CLIENTSECRET, BW_PASSWORD
+# What the workflows do, from a laptop on the tailnet. `infra` and `secrets` read .env (see
+# .env.example). All but `infra` use the cluster kubectl points at, once it proves to be this one.
 
-.PHONY: help secrets infra deploy
+SHELL := bash
+env = set -a && source .env && set +a
+ours = { kubectl get node kanmani > /dev/null || { echo "kubectl does not point at the homelab"; exit 1; }; }
+
+.PHONY: help infra secrets deploy plan charts
 
 help:
-	@echo "Usage:"
-	@echo "  make secrets  - Sync secrets from Bitwarden to K8s"
-	@echo "  make infra    - Run full infrastructure setup (control plane + workers)"
-	@echo "  make deploy   - Apply Kubernetes manifests"
-	@echo ""
-	@echo "Requires .env file with: CONTROL_MACHINE_NAME, WORKER_MACHINE_NAME, BW_CLIENTID, BW_CLIENTSECRET, BW_PASSWORD"
-
-secrets:
-	@test -f .env || (echo "Error: .env file not found" && exit 1)
-	@set -a && source .env && set +a && \
-		ansible-playbook ansible/playbook.yml --tags secrets -i localhost,
+	@echo "make infra      set the machines up (ansible/); tags=node-tuning, limit=vizerizz for a part of it"
+	@echo "make secrets    fill the cluster's Secrets from Bitwarden (kubernetes/secrets.toml)"
+	@echo "make deploy     apply kubernetes/"
+	@echo "make plan       ask the cluster what that would change, and change nothing"
+	@echo "make charts     after changing a chart's version: fetch it, drop the old one, renew charts.lock"
 
 infra:
-	@test -f .env || (echo "Error: .env file not found" && exit 1)
-	@set -a && source .env && set +a && \
-		echo "[control]" > /tmp/homelab-inventory && \
-		echo "$${CONTROL_MACHINE_NAME} ansible_user=root" >> /tmp/homelab-inventory && \
-		echo "[worker]" >> /tmp/homelab-inventory && \
-		echo "$${WORKER_MACHINE_NAME} ansible_user=root tailscale_mtu=1200 node_labels=\"{'homelab.setup/region': 'india', 'homelab.setup/city': 'rishra'}\"" >> /tmp/homelab-inventory && \
-		{ [ -z "$${WORKER_PARIS_MACHINE_NAME}" ] || echo "$${WORKER_PARIS_MACHINE_NAME} ansible_user=root binder=true public_address=true node_labels=\"{'homelab.setup/region': 'france', 'homelab.setup/city': 'paris'}\"" >> /tmp/homelab-inventory; } && \
-		ansible-playbook ansible/playbook.yml -i /tmp/homelab-inventory --tags infra
+	@$(env) && cd ansible && ansible-playbook playbook.yml --tags "$(or $(tags),all)" --limit "$(or $(limit),all)"
+
+secrets:
+	@$(ours) && $(env) && .github/scripts/sync-secrets.py
 
 deploy:
-	kubectl apply -k kubernetes/
+	@$(ours) && .github/scripts/deploy.py
+
+plan:
+	@$(ours) && .github/scripts/deploy.py --dry-run
+
+charts:
+	@.github/scripts/charts-lock.py --write
