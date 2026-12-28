@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/rounakdatta/agentfest
-  tag: "0.2.36"
+  tag: "0.2.37"
 
 # Pin the self-updating components to exact versions rather than tracking
 # "latest", so upgrades are deliberate and reproducible. Bump after reviewing
@@ -9,14 +9,14 @@ image:
 #
 # 2.1.354 is the floor for Opus 5.6, the default model in Paseo.
 claudeCode:
-  version: "2.1.354"
+  version: "2.1.358"
 
 # For Paseo's Codex provider. OpenCode and Antigravity come with the image.
 codex:
-  version: "0.179.0"
+  version: "0.180.0"
 
 paseo:
-  version: "0.21.5"
+  version: "0.22.4"
 
   # Loopback only. Phones and laptops come in through Paseo's relay, which
   # the daemon dials out to, so nothing in the cluster connects to it (festie
