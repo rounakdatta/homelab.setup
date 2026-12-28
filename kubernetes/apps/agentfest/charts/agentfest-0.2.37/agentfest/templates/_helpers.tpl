@@ -16,3 +16,17 @@ Must remain stable across chart upgrades. Adding labels here forces resource rec
 app.kubernetes.io/name: agentfest
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
+
+{{/*
+The workers' own labels: a selector that says "agentfest" must never find them.
+*/}}
+{{- define "agentfest.workerLabels" -}}
+{{ include "agentfest.workerSelectorLabels" . }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+
+{{- define "agentfest.workerSelectorLabels" -}}
+app.kubernetes.io/name: agentfest-worker
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}

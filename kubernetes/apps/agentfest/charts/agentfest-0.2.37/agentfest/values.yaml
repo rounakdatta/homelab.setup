@@ -3,7 +3,7 @@ image:
   # Pinned to the same tag as Chart.appVersion so a chart upgrade always
   # corresponds to one specific image. Override at install time if you need
   # to roll forward without bumping the chart.
-  tag: "0.2.35"
+  tag: "0.2.37"
   pullPolicy: IfNotPresent
 
 # One deployment is one computer. Scaling this is meaningless: the whole
@@ -21,13 +21,13 @@ replicaCount: 1
 # entrypoint compares the pin with the version actually installed, so an
 # install that drifted out of band is brought back to the pin on the next boot.
 claudeCode:
-  version: "2.1.354"
+  version: "2.1.358"
 
 # Codex, for Paseo's Codex provider: installed and pinned the same way as
 # Claude Code, and for the same reason. Sign it in once from a terminal with
 # `codex login --device-auth`.
 codex:
-  version: "0.179.0"
+  version: "0.180.0"
 
 # Paseo: the daemon that runs the agents, and that every client — the phone
 # app, the desktop app, the CLI — talks to.
@@ -36,7 +36,7 @@ paseo:
   # is a values edit and a pod restart, not an image rebuild. The app's own
   # update button is inert by design (see paseoPrefix in flake.nix), so this
   # pin is what runs.
-  version: "0.21.5"
+  version: "0.22.4"
   port: 6767
 
   # Where the daemon listens. Loopback is enough for the relay, which dials
@@ -212,3 +212,34 @@ tolerations: []
 # CLAUDE_REAL_BINARY overrides, other PASEO_* settings, or anything sourced
 # from another Secret.
 extraEnv: []
+
+# More hands on other machines: the same image, which does nothing but run the
+# commands a chat's `offload` sends there (dotfiles, configs/offload). They hold
+# no secrets and no logins, and nothing on them needs keeping.
+workers:
+  # One pod per entry: a name for `offload --on`, and the node it belongs on.
+  #   - name: paris
+  #     nodeSelector: { kubernetes.io/hostname: … }
+  machines: []
+
+  # The ssh key that may log in: the public half of the one in ssh.existingSecret.
+  authorizedKey: ""
+
+  # A Secret with an ssh private key at `host_key`, by which offload recognises
+  # them. Its public half is in dotfiles (programs.offload.hostKey).
+  existingSecret: ""
+
+  # A small request and a wide limit: they use what a machine has left, and are
+  # the first to go when it runs short. The storage holds the projects copied
+  # there; a pod that goes over is replaced by an empty one.
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+      ephemeral-storage: 1Gi
+    limits:
+      cpu: "3"
+      memory: 10Gi
+      ephemeral-storage: 60Gi
+
+  podAnnotations: {}
