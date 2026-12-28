@@ -306,7 +306,7 @@ controllers:
           limits:
             memory: 3Gi
 
-  # What a listener waits for, and the first words of each table: one lane of two threads, as
+  # What a listener waits for, and the first words of each table: one lane on all four cores, as
   # what counts is the first voice. Its request puts it before everything else on the node, and
   # it uses next to nothing while nobody waits. When more than one comment is waited for, the
   # runner above drops what it is doing and helps, as before.
@@ -326,7 +326,7 @@ controllers:
           # towerd gives a patient runner only the urgent work, once the others have been quiet
           # for this many seconds. A thousandth: at once.
           PATIENCE: "0.001"
-          THREADS: "2"
+          THREADS: "4"
           MAX_LANES: "1"
         resources:
           requests:
