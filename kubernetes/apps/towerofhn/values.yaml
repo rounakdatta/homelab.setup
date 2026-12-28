@@ -144,14 +144,14 @@ controllers:
           - name: edge
             containerPort: 8790
             protocol: TCP
-        # Exec probes: the NetworkPolicy admits only Traefik and agentfest, as telly's.
         probes:
           liveness:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["node", "-e", "fetch('http://127.0.0.1:8787/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+              httpGet:
+                path: /livez
+                port: http
               periodSeconds: 30
               timeoutSeconds: 10
               failureThreshold: 4
@@ -159,8 +159,9 @@ controllers:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["node", "-e", "fetch('http://127.0.0.1:8787/livez').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+              httpGet:
+                path: /livez
+                port: http
               periodSeconds: 20
               timeoutSeconds: 10
               failureThreshold: 3
@@ -293,11 +294,12 @@ controllers:
           capabilities:
             drop:
               - ALL
-        # No CPU request or limit: the lanes use whatever the node isn't using, and
-        # give way at once to everything else on it (frigate, Home Assistant, the
-        # phones), which all ask for CPU. Memory: ~530 MB a lane.
+        # As much CPU as agentfest's worker asks for there, so voices and builds share Paris
+        # evenly when it is short of it: without a request the lanes would get next to nothing.
+        # No limit: they may use whatever is idle. Memory: ~530 MB a lane.
         resources:
           requests:
+            cpu: 250m
             memory: 1Gi
           limits:
             memory: 3Gi

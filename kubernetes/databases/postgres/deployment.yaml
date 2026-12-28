@@ -64,19 +64,17 @@ spec:
         livenessProbe:
           tcpSocket:
             port: 5432
-          initialDelaySeconds: 30
           periodSeconds: 20
           timeoutSeconds: 5
           failureThreshold: 6
-        readinessProbe:
+        # Only until it is up, as each one takes the machine most of a second of CPU. For up to an hour: a
+        # recovery after a crash must not be cut short.
+        startupProbe:
           exec:
-            command:
-            - pg_isready
-            - -U
-            - postgres
-          initialDelaySeconds: 5
-          periodSeconds: 15
+            command: ["pg_isready", "-U", "postgres"]
+          periodSeconds: 5
           timeoutSeconds: 5
+          failureThreshold: 720
         # On SIGTERM postgres does a "smart" shutdown, which waits for every client to leave; the apps' pools
         # never do, so it would end in SIGKILL and crash recovery. A fast shutdown disconnects them,
         # checkpoints and exits cleanly.

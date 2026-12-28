@@ -84,12 +84,13 @@ spec:
         - name: mariadb-data
           mountPath: /dumps
           subPath: dumps
-        readinessProbe:
+        # Only until it is up, as postgres's.
+        startupProbe:
           exec:
             command: ["healthcheck.sh", "--connect", "--innodb_initialized"]
-          initialDelaySeconds: 10
-          periodSeconds: 10
+          periodSeconds: 5
           timeoutSeconds: 5
+          failureThreshold: 720
         resources:
           requests:
             memory: "512Mi"

@@ -72,17 +72,16 @@ controllers:
           - name: http
             containerPort: 15630
             protocol: TCP
-        # Exec probes, with the curl the image ships for its own healthcheck:
-        # in this cluster the NetworkPolicy filters the kubelet's HTTP probes
-        # too (see cloudflared). /healthz answers whenever the process does;
-        # /api/status answers 503 while the server sits in maintenance mode.
+        # /healthz answers whenever the process does; /api/status answers 503
+        # while the server sits in maintenance mode.
         probes:
           startup:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/healthz"]
+              httpGet:
+                path: /healthz
+                port: http
               periodSeconds: 10
               timeoutSeconds: 8
               # Opening a large archive (index, blob store, WAL replay) can take
@@ -92,8 +91,9 @@ controllers:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/healthz"]
+              httpGet:
+                path: /healthz
+                port: http
               periodSeconds: 60
               timeoutSeconds: 8
               failureThreshold: 5
@@ -101,8 +101,9 @@ controllers:
             enabled: true
             custom: true
             spec:
-              exec:
-                command: ["curl", "-fsS", "-o", "/dev/null", "--max-time", "5", "http://127.0.0.1:15630/api/status"]
+              httpGet:
+                path: /api/status
+                port: http
               periodSeconds: 30
               timeoutSeconds: 8
               failureThreshold: 3
@@ -115,9 +116,7 @@ controllers:
               - ALL
         resources:
           requests:
-            # Exec probes run inside this cgroup, so its CPU weight is theirs:
-            # at 50m it would be ~2 against agentfest's ~39, the starvation
-            # towerofhn hit (probes timing out at high steal). 100m is ~4.
+            # Its CPU weight: ~4 against agentfest's ~39.
             cpu: 100m
             memory: 256Mi
           limits:

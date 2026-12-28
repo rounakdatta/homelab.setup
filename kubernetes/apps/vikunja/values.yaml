@@ -15,6 +15,21 @@ vikunja:
   ingress:
     main:
       enabled: false
+  # The chart kills Vikunja 30 seconds after its start if it does not answer within one second by then:
+  # too soon when the machine is busy.
+  probes:
+    startup:
+      enabled: true
+      custom: true
+      spec:
+        httpGet: {path: /api/v1/info, port: http}
+        periodSeconds: 5
+        timeoutSeconds: 10
+        failureThreshold: 60
+    liveness:
+      spec: {timeoutSeconds: 10}
+    readiness:
+      spec: {timeoutSeconds: 10}
   configMaps:
     # Minimal config.yml — env vars below carry actual configuration
     config:

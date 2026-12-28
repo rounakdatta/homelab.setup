@@ -91,21 +91,19 @@ spec:
         ports:
         - containerPort: 8080
           name: http
-        # exec, not httpGet: the NetworkPolicy admits only Traefik and agentfest, and a probe from inside the
-        # container needs no exception.
-        # The probe runs inside this container's CPU share (a 10m request) on the busiest node, so it is kept
-        # light: Python with only `socket` (-S skips site) costs ~40 ms of CPU, where importing urllib.request
-        # cost ~200 ms. At twelve a minute those outgrew the share whenever the node was starved, timed out,
-        # and took telly out of its Service and restarted it (400 restarts in 8 days, nothing wrong in telly).
+        # Asked by the kubelet itself, which the NetworkPolicy always lets in. As commands in here these used to
+        # run out of time whenever the node was starved of CPU: 400 restarts in 8 days, nothing wrong in telly.
         readinessProbe:
-          exec:
-            command: ["python", "-S", "-c", 'import socket; s = socket.create_connection(("127.0.0.1", 8080), 8); s.sendall(b"GET /livez HTTP/1.0\r\n\r\n"); assert s.recv(64).split(b" ")[1] == b"200"']
+          httpGet:
+            path: /livez
+            port: http
           periodSeconds: 30
           timeoutSeconds: 10
         # A hang must last five minutes before a restart.
         livenessProbe:
-          exec:
-            command: ["python", "-S", "-c", 'import socket; s = socket.create_connection(("127.0.0.1", 8080), 8); s.sendall(b"GET /livez HTTP/1.0\r\n\r\n"); assert s.recv(64).split(b" ")[1] == b"200"']
+          httpGet:
+            path: /livez
+            port: http
           periodSeconds: 60
           timeoutSeconds: 10
           failureThreshold: 5
@@ -148,14 +146,16 @@ spec:
         - containerPort: 8081
           name: admin
         readinessProbe:
-          exec:
-            command: ["python", "-S", "-c", 'import socket; s = socket.create_connection(("127.0.0.1", 8081), 8); s.sendall(b"GET /livez HTTP/1.0\r\n\r\n"); assert s.recv(64).split(b" ")[1] == b"200"']
+          httpGet:
+            path: /livez
+            port: admin
           periodSeconds: 30
           timeoutSeconds: 10
         # A hang must last five minutes before a restart.
         livenessProbe:
-          exec:
-            command: ["python", "-S", "-c", 'import socket; s = socket.create_connection(("127.0.0.1", 8081), 8); s.sendall(b"GET /livez HTTP/1.0\r\n\r\n"); assert s.recv(64).split(b" ")[1] == b"200"']
+          httpGet:
+            path: /livez
+            port: admin
           periodSeconds: 60
           timeoutSeconds: 10
           failureThreshold: 5
