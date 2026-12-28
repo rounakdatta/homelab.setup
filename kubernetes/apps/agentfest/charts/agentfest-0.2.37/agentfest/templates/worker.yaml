@@ -1,0 +1,141 @@
+{{- with .Values.workers }}
+{{- if .machines }}
+{{- $worker := printf "%s-worker" $.Release.Name }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $worker }}
+  labels:
+    {{- include "agentfest.workerLabels" $ | nindent 4 }}
+spec:
+  # Headless: the name stands for all of them, and offload picks the one with
+  # the most room.
+  clusterIP: None
+  ports:
+    - name: ssh
+      port: 2222
+  selector:
+    {{- include "agentfest.workerSelectorLabels" $ | nindent 4 }}
+---
+# They run other people's code (npm install, a project's tests), so they reach
+# the internet and nothing private; and only agentfest reaches them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $worker }}
+  labels:
+    {{- include "agentfest.workerLabels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "agentfest.workerSelectorLabels" $ | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "agentfest.selectorLabels" $ | nindent 14 }}
+      ports:
+        - port: 2222
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]
+{{- $workers := . }}
+{{- range .machines }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $worker }}-{{ .name }}
+  labels:
+    {{- include "agentfest.workerLabels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "agentfest.workerSelectorLabels" $ | nindent 6 }}
+      agentfest/machine: {{ .name }}
+  template:
+    metadata:
+      labels:
+        {{- include "agentfest.workerSelectorLabels" $ | nindent 8 }}
+        agentfest/machine: {{ .name }}
+      {{- with $workers.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- toYaml $.Values.securityContext | nindent 8 }}
+      {{- with $.Values.dnsConfig }}
+      dnsConfig:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: [agentfest-worker]
+          {{- with $.Values.containerSecurityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: OFFLOAD_NAME
+              value: {{ .name }}
+            - name: AGENTFEST_WORKER_KEY
+              value: {{ required "workers.authorizedKey must name the ssh key that may log in" $workers.authorizedKey | quote }}
+          ports:
+            - name: ssh
+              containerPort: 2222
+          resources:
+            {{- toYaml (.resources | default $workers.resources) | nindent 12 }}
+          volumeMounts:
+            - name: host-key
+              mountPath: /run/secrets/agentfest-worker
+              readOnly: true
+            # Volumes rather than the container's own layer, which the runtime
+            # keeps measuring file by file.
+            - name: home
+              mountPath: {{ $.Values.persistence.mountPath }}
+            - name: tmp
+              mountPath: /tmp
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        - name: host-key
+          secret:
+            secretName: {{ required "workers.existingSecret must name a Secret with host_key" $workers.existingSecret }}
+            defaultMode: 288  # 0440
+        - name: home
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ $.Values.dshm.size }}
+      {{- with .nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
