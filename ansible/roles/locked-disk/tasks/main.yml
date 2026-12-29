@@ -67,6 +67,26 @@
   ansible.builtin.shell: systemctl restart systemd-journald && rm -rf /var/log/journal
   when: locked_disk_journal.changed
 
+# The provider's console is this machine's screen and keyboard. It leads nowhere: no password opens
+# root, and the boot menu doesn't wait for a key, not even after a start that failed.
+- name: No password for root
+  ansible.builtin.user:
+    name: root
+    password_lock: true
+
+- name: No waiting in the boot menu
+  ansible.builtin.copy:
+    dest: /etc/default/grub.d/90-homelab.cfg
+    content: |
+      # Managed by homelab.setup (ansible/roles/locked-disk).
+      GRUB_RECORDFAIL_TIMEOUT=0
+    mode: "0644"
+  register: locked_disk_boot_menu
+
+- name: From the next start on
+  ansible.builtin.command: update-grub
+  when: locked_disk_boot_menu.changed
+
 - name: A place for k3s's drop-in
   ansible.builtin.file:
     path: /etc/systemd/system/{{ k3s_unit }}.service.d
