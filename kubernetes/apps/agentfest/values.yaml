@@ -120,13 +120,9 @@ extraEnv:
   - {name: LEND_STATUS_PORT, value: "8123"}
   # Any private site: they all have the one address.
   - {name: LEND_DOOR, value: vikunja.taptappers.club}
-  # The left side is where each is found there (hostAliases in puffin/agentfest).
-  - name: LEND_SERVICES
-    value: >-
-      127.0.0.2:3456=vikunja.apps.svc.cluster.local:3456
-      127.0.0.3:8080=firefly.apps.svc.cluster.local:8080
-      127.0.0.4:8317=auth2api.apps.svc.cluster.local:8317
-      127.0.0.5:8080=texas-fold-em.apps.svc.cluster.local:8080
+  # What tools call by its address in the cluster, where no sign-in page is in front: so only what asks
+  # everybody for a key of its own. The left side is where it is found there (hostAliases in puffin/agentfest).
+  - {name: LEND_SERVICES, value: "127.0.0.2:3456=vikunja.apps.svc.cluster.local:3456"}
 
 # dshm cannot outlive the pod, and home is regenerable state whose durable parts live
 # elsewhere, so neither belongs in the nightly backup. (The agents' notes do: "kept", in

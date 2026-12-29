@@ -48,9 +48,6 @@ patches:
             # As LEND_SERVICES names them at home.
             hostAliases:
               - {ip: 127.0.0.2, hostnames: [vikunja.apps.svc.cluster.local]}
-              - {ip: 127.0.0.3, hostnames: [firefly.apps.svc.cluster.local]}
-              - {ip: 127.0.0.4, hostnames: [auth2api.apps.svc.cluster.local]}
-              - {ip: 127.0.0.5, hostnames: [texas-fold-em.apps.svc.cluster.local]}
             containers:
               - name: agentfest
                 env:
