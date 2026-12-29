@@ -116,6 +116,20 @@ checks:
       url: http://agentfest-lend.apps.svc.cluster.local:8123/
       age: $.same
 
+  # `lend` copies the work that exists only there once an hour, for the day that machine is gone.
+  - id: work-computer-copy
+    name: Copy of the work there
+    group: agentfest
+    every: 5m
+    for: 30m
+    absent: fail
+    fail_above: 6h
+    fail_reason: "not copied: lend status says why"
+    display: {template: "{v} ago"}
+    json:
+      url: http://agentfest-lend.apps.svc.cluster.local:8123/
+      age: $.spared
+
   # What anybody but its provider did to it, from the provider's log, which `lend` reads every hour.
   # `lend open --it-was-me` accepts it.
   - id: work-computer-touched

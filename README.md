@@ -91,12 +91,13 @@ Pods with a volume stay on the machine that has the volume. Anything else may go
 
 - **Its data is on an encrypted disk** (`ansible/roles/locked-disk`), and only home has the key. After every start K3s waits for it. Home sends it by itself if the provider's log shows that nobody else did anything to the machine. If somebody did, it stays locked and nightwatch tells me; `lend status`, in a chat at home, says who and what, and `lend open --it-was-me` opens it.
 - **It borrows.** Home's agentfest stays connected to it and lends it passwords, one at a time, the signed-in browsers and the private sites, and keeps the agents' notes the same on both (dotfiles, `configs/lend`). When home hangs up, all of that is gone.
+- **Nothing on it is the only copy.** Once an hour home takes the commits no remote has, the changed files and the chats. `lend spare restore DIR` has them all again.
 - **On the tailnet it is `tag:apart`**, which may reach nothing. Home and the deploys may reach it.
 - `puffin/` is `kubernetes/apps/agentfest` with a few patches, so a new version goes to both.
 
 To make one: rent it with a second, empty disk, then "A new machine" above, in the group `apart`. The top of `roles/locked-disk/tasks/main.yml` says how the disk is made. Its key goes into the password store, with what `configs/lend/disk.py` in dotfiles wants to know beside it.
 
-To give it back: `cryptsetup erase` its disk, so that no copy of it can ever be opened, and delete the key. Then the machine can go, and here `puffin/`, the group `apart`, `LEND_*` in agentfest's `values.yaml` and nightwatch's two `work-computer` checks. Nothing else depends on it.
+To give it back: `cryptsetup erase` its disk, so that no copy of it can ever be opened, and delete the key. Then the machine can go, and here `puffin/`, the group `apart`, `LEND_*` in agentfest's `values.yaml` and nightwatch's `work-computer` checks. Nothing else depends on it.
 
 ## Philosophy
 

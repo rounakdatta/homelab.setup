@@ -1,6 +1,7 @@
 ---
-# How the work computer is, for nightwatch (its checks work-computer and work-computer-touched):
-# `lend run` says when the notes were last the same on both sides, and nothing else.
+# How the work computer is, for nightwatch (its work-computer checks): `lend run` says when the notes
+# were last the same on both sides, when the work there was last copied, and how often others did
+# something to that machine. Nothing else.
 apiVersion: v1
 kind: Service
 metadata:
