@@ -116,6 +116,7 @@ extraEnv:
   - {name: LEND_TO, value: "rounak@PUFFIN:2222"}
   - {name: LEND_HOST_KEY, value: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBMcTiDyjGCZmwr6E1GTluFh/C3uQ6II3EOiTKXF339Q}
   - {name: LEND_KEY, value: ~/.ssh/lend}
+  - {name: LEND_KEPT, value: /kept}
   # Any private site: they all have the one address.
   - {name: LEND_DOOR, value: vikunja.taptappers.club}
   # The left side is where each is found there (hostAliases in puffin/agentfest).

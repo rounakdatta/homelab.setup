@@ -37,7 +37,7 @@ patches:
         path: /spec/template/spec/containers/0/image
         value: ghcr.io/rounakdatta/agentfest:0.2.38
   # What agents remember, in every version, on a volume the nightly backup takes along (the home
-  # itself is left out of it). `lend run` keeps it, whether or not the work computer is there.
+  # itself is left out of it). `lend run` fills it, whether or not the work computer is there.
   - target: {kind: Deployment, name: agentfest}
     patch: |
       apiVersion: apps/v1
@@ -48,5 +48,5 @@ patches:
           spec:
             containers:
               - name: agentfest
-                volumeMounts: [{name: kept, mountPath: /home/rounak/.local/share/lend}]
+                volumeMounts: [{name: kept, mountPath: /kept}]
             volumes: [{name: kept, persistentVolumeClaim: {claimName: agentfest-kept}}]

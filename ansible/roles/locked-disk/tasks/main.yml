@@ -67,6 +67,12 @@
   ansible.builtin.shell: systemctl restart systemd-journald && rm -rf /var/log/journal
   when: locked_disk_journal.changed
 
+- name: A place for k3s's drop-in
+  ansible.builtin.file:
+    path: /etc/systemd/system/{{ k3s_unit }}.service.d
+    state: directory
+    mode: "0755"
+
 - name: k3s waits for it
   ansible.builtin.copy:
     dest: /etc/systemd/system/{{ k3s_unit }}.service.d/20-locked-disk.conf

@@ -5,12 +5,21 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
+namespace: apps
+
 resources:
   - ../../kubernetes/apps/agentfest/
 
 patches:
   # Heavy commands have room here.
   - target: {name: agentfest-worker.*}
+    patch: |
+      $patch: delete
+      kind: any
+      metadata: {name: any}
+
+  # The notes' copies are kept at home.
+  - target: {kind: PersistentVolumeClaim, name: agentfest-kept}
     patch: |
       $patch: delete
       kind: any
@@ -53,11 +62,14 @@ patches:
                   - {name: LEND_KEY, $patch: delete}
                   - {name: LEND_DOOR, $patch: delete}
                   - {name: LEND_SERVICES, $patch: delete}
+                  - {name: LEND_KEPT, $patch: delete}
+                volumeMounts: [{mountPath: /kept, $patch: delete}]
                 # On the machine itself, where only its private network can reach it (roles/edge-firewall).
                 ports: [{name: door, containerPort: 2222, hostPort: 2222}]
                 resources:
                   requests: {cpu: "2", memory: 6Gi}
                   limits: {cpu: "7", memory: 13Gi}
+            volumes: [{name: kept, $patch: delete}]
 
   - target: {kind: NetworkPolicy, name: agentfest-netpol}
     patch: |
