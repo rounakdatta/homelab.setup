@@ -18,8 +18,8 @@ patches:
       kind: any
       metadata: {name: any}
 
-  # The notes' copies are kept at home.
-  - target: {kind: PersistentVolumeClaim, name: agentfest-kept}
+  # The notes' copies are kept at home, and home says how this machine is.
+  - target: {name: agentfest-kept|agentfest-lend}
     patch: |
       $patch: delete
       kind: any
@@ -63,6 +63,7 @@ patches:
                   - {name: LEND_DOOR, $patch: delete}
                   - {name: LEND_SERVICES, $patch: delete}
                   - {name: LEND_KEPT, $patch: delete}
+                  - {name: LEND_STATUS_PORT, $patch: delete}
                 volumeMounts: [{mountPath: /kept, $patch: delete}]
                 # On the machine itself, where only its private network can reach it (roles/edge-firewall).
                 ports: [{name: door, containerPort: 2222, hostPort: 2222}]

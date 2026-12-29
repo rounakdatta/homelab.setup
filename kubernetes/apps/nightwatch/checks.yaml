@@ -99,6 +99,38 @@ checks:
       ca_file: /secrets/kube/ca.crt
       value: $.status.readyReplicas
 
+  # The work computer (puffin/), as `lend` at home sees it: how long ago the notes were the same on
+  # both sides, which they are every few seconds while it is connected. So this fails when it is
+  # off, gone or unreachable, and when its disk waits for me after a restart (dotfiles,
+  # configs/lend/disk.py). `lend status`, in any chat at home, says which.
+  - id: work-computer
+    name: Work computer
+    group: agentfest
+    every: 1m
+    for: 10m
+    absent: fail
+    fail_above: 5m
+    fail_reason: "not connected, or its disk is locked: lend status says which"
+    display: {template: "in step {v} ago"}
+    json:
+      url: http://agentfest-lend.apps.svc.cluster.local:8123/
+      age: $.same
+
+  # What anybody but its provider did to it, from the provider's log, which `lend` reads every hour.
+  # `lend open --it-was-me` accepts it.
+  - id: work-computer-touched
+    name: Work computer untouched
+    group: agentfest
+    every: 5m
+    for: 30m
+    unit: ""
+    warn_above: 0
+    warn_reason: "somebody did something to it at its provider: lend status says what"
+    display: {zero: "yes"}
+    json:
+      url: http://agentfest-lend.apps.svc.cluster.local:8123/
+      value: $.others
+
   # ---- aiapi: are the Claude and the ChatGPT behind it really answering? -----
   # /health says ok even when the login is dead, so ask Anthropic instead.
   # count_tokens goes upstream with the OAuth token and generates nothing.

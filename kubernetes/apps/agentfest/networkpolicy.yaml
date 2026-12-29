@@ -1,6 +1,6 @@
 ---
-# Inbound to the Paseo computer: nothing. There is no ingress and no Service,
-# and the daemon listens on loopback only (values.yaml, paseo.listenHost):
+# Inbound to the Paseo computer: nothing but nightwatch asking `lend` how the work
+# computer is. There is no ingress, and the daemon listens on loopback only (values.yaml, paseo.listenHost):
 # phones and laptops come in through Paseo's relay, which the daemon dials out
 # to. festie's pod was the one exception, until festie was retired.
 #
@@ -21,4 +21,6 @@ spec:
       app.kubernetes.io/instance: agentfest
   policyTypes:
     - Ingress
-  ingress: []
+  ingress:
+    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: nightwatch-prober}}}]
+      ports: [{port: 8123}]
