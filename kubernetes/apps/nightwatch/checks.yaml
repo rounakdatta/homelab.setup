@@ -102,7 +102,8 @@ checks:
   # The work computer (puffin/), as `lend` at home sees it: how long ago the notes were the same on
   # both sides, which they are every few seconds while it is connected. So this fails when it is
   # off, gone or unreachable, and when its disk waits for me after a restart (dotfiles,
-  # configs/lend/disk.py). `lend status`, in any chat at home, says which.
+  # configs/lend/disk.py). A note that can't be copied stops it as well. `lend status`, in any chat
+  # at home, says which.
   - id: work-computer
     name: Work computer
     group: agentfest
@@ -110,7 +111,7 @@ checks:
     for: 10m
     absent: fail
     fail_above: 5m
-    fail_reason: "not connected, or its disk is locked: lend status says which"
+    fail_reason: "not connected, its disk is locked, or a note can't be copied: lend status says which"
     display: {template: "in step {v} ago"}
     json:
       url: http://agentfest-lend.apps.svc.cluster.local:8123/
@@ -131,7 +132,7 @@ checks:
       age: $.spared
 
   # What anybody but its provider did to it, from the provider's log, which `lend` reads every hour.
-  # `lend open --it-was-me` accepts it.
+  # `lend status` lists it, and says how to accept it. A log that nobody could read for a day counts too.
   - id: work-computer-touched
     name: Work computer untouched
     group: agentfest
@@ -139,7 +140,7 @@ checks:
     for: 30m
     unit: ""
     warn_above: 0
-    warn_reason: "somebody did something to it at its provider: lend status says what"
+    warn_reason: "somebody did something to it at its provider, or the provider's log can't be read: lend status says which"
     display: {zero: "yes"}
     json:
       url: http://agentfest-lend.apps.svc.cluster.local:8123/
