@@ -45,6 +45,7 @@ jobs:
           CONTROL_MACHINE_NAME: ${{ secrets.CONTROL_MACHINE_NAME }}
           WORKER_MACHINE_NAME: ${{ secrets.WORKER_MACHINE_NAME }}
           WORKER_PARIS_MACHINE_NAME: ${{ secrets.WORKER_PARIS_MACHINE_NAME }}
+          PUFFIN_MACHINE_NAME: ${{ secrets.PUFFIN_MACHINE_NAME }}
           TAGS: ${{ inputs.tags }}
           LIMIT: ${{ inputs.limit }}
         run: ansible-playbook playbook.yml --tags "$TAGS" --limit "$LIMIT"

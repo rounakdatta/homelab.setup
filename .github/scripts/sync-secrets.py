@@ -16,7 +16,7 @@ import subprocess
 import sys
 import tomllib
 
-LIST = pathlib.Path(__file__).resolve().parents[2] / "kubernetes/secrets.toml"
+LIST = pathlib.Path(__file__).resolve().parents[2] / (sys.argv[1:] or ["kubernetes"])[0] / "secrets.toml"
 
 
 def run(*command, stdin=None, **env):

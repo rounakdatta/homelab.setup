@@ -8,8 +8,10 @@ work=$(mktemp -d)
 trap 'git worktree remove --force "$work/before"; rm -rf "$work"' EXIT
 git worktree add --quiet --detach "$work/before" "$(git merge-base "$1" HEAD)"
 
-kustomize build --enable-helm kubernetes/ > "$work/after.yaml" &
-kustomize build --enable-helm "$work/before/kubernetes/" > "$work/before.yaml"
+# Both clusters, one after the other. (A folder that one side does not have yet renders as nothing.)
+render() { for folder in kubernetes puffin; do [ ! -d "$1/$folder" ] || kustomize build --enable-helm "$1/$folder/"; done; }
+render . > "$work/after.yaml" &
+render "$work/before" > "$work/before.yaml"
 wait $!
 
 # A chart whose version moved without its files was fetched just now, and would be on every deploy.

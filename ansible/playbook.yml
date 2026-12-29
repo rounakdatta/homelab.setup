@@ -47,3 +47,16 @@
     - {role: binder, tags: binder, when: binder | default(false)}  # Android's kernel module, for the phones
     - {role: k3s, tags: k3s}
     - {role: edge-firewall, tags: edge-firewall, when: public_address | default(false)}
+
+- name: The machine apart
+  hosts: apart
+  environment: *quietly
+  pre_tasks: *address
+  roles:
+    - {role: node-tuning, tags: node-tuning}
+    - {role: disk-hygiene, tags: disk-hygiene}
+    - {role: tailscale-link, tags: tailscale-link}
+    - {role: locked-disk, tags: locked-disk}  # everything of its cluster is on a disk only home can open
+    - {role: k3s, tags: k3s}
+    - {role: edge-firewall, tags: edge-firewall}
+    - {role: ssh-keys-only, tags: ssh-keys-only}

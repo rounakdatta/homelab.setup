@@ -20,6 +20,7 @@ resources:
   - networkpolicy.yaml
   # Every six hours: clears old caches and agents' scratch files from the home.
   - tidy/cronjob.yaml
+  - kept.yaml
 
 configMapGenerator:
   # The name carries a hash of the script, so the next run uses a changed one.
@@ -35,3 +36,17 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/image
         value: ghcr.io/rounakdatta/agentfest:0.2.38
+  # What agents remember, in every version, on a volume the nightly backup takes along (the home
+  # itself is left out of it). `lend run` keeps it, whether or not the work computer is there.
+  - target: {kind: Deployment, name: agentfest}
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: agentfest}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: agentfest
+                volumeMounts: [{name: kept, mountPath: /home/rounak/.local/share/lend}]
+            volumes: [{name: kept, persistentVolumeClaim: {claimName: agentfest-kept}}]

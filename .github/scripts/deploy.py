@@ -3,6 +3,7 @@
 
     deploy.py             renders it and applies it
     deploy.py --dry-run   asks the cluster what that would change, and changes nothing
+    deploy.py puffin      the same for the work computer's own cluster, puffin/
 
 Needs kustomize, helm (kustomize calls it; the charts are in the tree, so nothing is fetched),
 kubectl and PyYAML.
@@ -16,7 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
-MANIFESTS = pathlib.Path(__file__).resolve().parents[2] / "kubernetes"
+FOLDER = next((word for word in sys.argv[1:] if not word.startswith("-")), "kubernetes")
+MANIFESTS = pathlib.Path(__file__).resolve().parents[2] / FOLDER
 DRY = ["--dry-run=server"] if "--dry-run" in sys.argv[1:] else []
 
 # What other objects need to be there before them.

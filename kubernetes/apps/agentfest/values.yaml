@@ -109,8 +109,26 @@ workers:
   podAnnotations:
     backup.velero.io/backup-volumes-excludes: "home,tmp,dshm"
 
+# The work computer (puffin/) keeps no passwords and no logins: this one stays connected to it and
+# lends it both, and the addresses below (dotfiles, configs/lend). Never the reverse: nothing there
+# can call here. agentfest/lend_key is the way in, the host key is puffin/door_host_key's public half.
+extraEnv:
+  - {name: LEND_TO, value: "rounak@PUFFIN:2222"}
+  - {name: LEND_HOST_KEY, value: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBMcTiDyjGCZmwr6E1GTluFh/C3uQ6II3EOiTKXF339Q}
+  - {name: LEND_KEY, value: ~/.ssh/lend}
+  # Any private site: they all have the one address.
+  - {name: LEND_DOOR, value: vikunja.taptappers.club}
+  # The left side is where each is found there (hostAliases in puffin/agentfest).
+  - name: LEND_SERVICES
+    value: >-
+      127.0.0.2:3456=vikunja.apps.svc.cluster.local:3456
+      127.0.0.3:8080=firefly.apps.svc.cluster.local:8080
+      127.0.0.4:8317=auth2api.apps.svc.cluster.local:8317
+      127.0.0.5:8080=texas-fold-em.apps.svc.cluster.local:8080
+
 # dshm cannot outlive the pod, and home is regenerable state whose durable parts live
-# elsewhere, so neither belongs in the nightly backup. ndots:1 because every
+# elsewhere, so neither belongs in the nightly backup. (The agents' notes do: "kept", in
+# kustomization.yaml, holds a copy of every version of them.) ndots:1 because every
 # external lookup otherwise walks five search domains first.
 podAnnotations:
   backup.velero.io/backup-volumes-excludes: "dshm,home"

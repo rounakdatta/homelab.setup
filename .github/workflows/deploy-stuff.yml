@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'kubernetes/**'
+      - 'puffin/**'
       - '.github/workflows/deploy-stuff.yml'
   workflow_dispatch:
 
@@ -21,6 +22,14 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Each cluster on its own: one that is away holds nothing back.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {folder: kubernetes, machine: CONTROL_MACHINE_NAME}
+          - {folder: puffin, machine: PUFFIN_MACHINE_NAME}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,19 +39,19 @@ jobs:
       - uses: ./.github/actions/cluster
         with:
           tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
-          control: ${{ secrets.CONTROL_MACHINE_NAME }}
+          control: ${{ secrets[matrix.machine] }}
 
       - name: Fill the Secrets from Bitwarden
         env:
           BW_CLIENTID: ${{ secrets.BW_CLIENTID }}
           BW_CLIENTSECRET: ${{ secrets.BW_CLIENTSECRET }}
           BW_PASSWORD: ${{ secrets.BW_PASSWORD }}
-        run: .github/scripts/sync-secrets.py
+        run: .github/scripts/sync-secrets.py ${{ matrix.folder }}
 
       # (An app whose secret is missing must not hold back the others.)
-      - name: Apply kubernetes/
+      - name: Apply ${{ matrix.folder }}/
         if: ${{ !cancelled() }}
-        run: .github/scripts/deploy.py
+        run: .github/scripts/deploy.py ${{ matrix.folder }}
 
       - name: Pods that are not running
         if: ${{ !cancelled() }}

@@ -1,0 +1,102 @@
+---
+# Everything such a machine keeps is on a disk that only its owner can open. The key is neither on
+# the machine nor with its provider: home sends it after every start (files/homelab-open-disk), and
+# until then k3s waits. The system disk holds nothing of the owner's: no volumes, no images, no logs.
+#
+# Made once, by hand, from where the key is:
+#   cryptsetup luksFormat --type luks2 --label data --key-file - /dev/<disk>
+#   cryptsetup open --key-file - --allow-discards --persistent /dev/<disk> data && mkfs.ext4 /dev/mapper/data
+# Before the machine is given back: cryptsetup erase /dev/<disk>, and the key goes too.
+
+- name: What opens it
+  ansible.builtin.copy:
+    src: homelab-open-disk
+    dest: /usr/local/sbin/homelab-open-disk
+    mode: "0755"
+
+- name: Where it goes, never by itself
+  ansible.builtin.blockinfile:
+    path: /etc/fstab
+    marker: "# {mark} the encrypted disk (homelab.setup, ansible/roles/locked-disk)"
+    block: |
+      /dev/mapper/data /data ext4 noauto,noatime 0 0
+      {% for folder in locked_disk_folders %}
+      /data/{{ folder.name }} {{ folder.path }} none bind,noauto 0 0
+      {% endfor %}
+  register: locked_disk_fstab
+
+# Memory must not end up on the system disk either: neither as swap (the image names a swap disk,
+# and without one every start waits 90 seconds for it) nor as the dump of a crashed program.
+- name: No swap on a disk
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^[^#\s]\S*\s+\S+\s+swap\s'
+    state: absent
+  register: locked_disk_no_swap
+
+- name: Reload systemd for the mounts
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: locked_disk_fstab.changed or locked_disk_no_swap.changed
+
+- name: No dumps of crashed programs
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-homelab-no-dumps.conf
+    content: |
+      # Managed by homelab.setup (ansible/roles/locked-disk).
+      kernel.core_pattern = |/bin/false
+    mode: "0644"
+  register: locked_disk_no_dumps
+
+- name: From now on
+  ansible.builtin.command: sysctl -q -p /etc/sysctl.d/90-homelab-no-dumps.conf
+  when: locked_disk_no_dumps.changed
+
+- name: Logs stay in memory
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/10-homelab.conf
+    content: |
+      # Managed by homelab.setup (ansible/roles/locked-disk).
+      [Journal]
+      Storage=volatile
+      RuntimeMaxUse=200M
+    mode: "0644"
+  register: locked_disk_journal
+
+- name: From now on, and the old ones go
+  ansible.builtin.shell: systemctl restart systemd-journald && rm -rf /var/log/journal
+  when: locked_disk_journal.changed
+
+- name: k3s waits for it
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/{{ k3s_unit }}.service.d/20-locked-disk.conf
+    content: |
+      # Managed by homelab.setup (ansible/roles/locked-disk). homelab-open-disk starts it.
+      [Unit]
+      ConditionPathIsMountPoint=/var/lib/rancher
+    mode: "0644"
+  register: locked_disk_k3s
+
+- name: Reload systemd for the drop-in
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: locked_disk_k3s.changed
+
+- name: Home's key may open it, and do nothing else
+  ansible.builtin.lineinfile:
+    path: /root/.ssh/authorized_keys
+    regexp: 'command="/usr/local/sbin/homelab-open-disk"'
+    line: 'restrict,command="/usr/local/sbin/homelab-open-disk" {{ locked_disk_home_key }}'
+    create: true
+    mode: "0600"
+
+- name: Is it open?
+  ansible.builtin.command: /usr/local/sbin/homelab-open-disk status
+  register: locked_disk_status
+  changed_when: false
+
+- name: Refuse while it is not
+  ansible.builtin.assert:
+    that: locked_disk_status.stdout == 'open'
+    fail_msg: "The encrypted disk is locked, or was never made: see the top of roles/locked-disk/tasks/main.yml"
+    quiet: true

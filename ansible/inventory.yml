@@ -16,6 +16,15 @@ control:
       region: singapore
       city: singapore
 
+# Not a node of the cluster: it runs one of its own, with only what puffin/ lists, and nothing on it
+# can reach the others. Home opens its disk after a start (roles/locked-disk).
+apart:
+  hosts:
+    puffin:
+      ansible_host: "{{ lookup('env', 'PUFFIN_MACHINE_NAME') }}"
+      region: india
+      city: chennai
+
 worker:
   hosts:
     # At home, behind a NAT.
