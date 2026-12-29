@@ -10,9 +10,9 @@ on:
       tags:
         description: 'Which role'
         type: choice
-        options: [all, node-tuning, disk-hygiene, tailscale-link, binder, k3s, traefik, edge-firewall, ssh-keys-only]
+        options: [all, node-tuning, disk-hygiene, tailscale-link, binder, locked-disk, k3s, traefik, edge-firewall, ssh-keys-only]
       limit:
-        description: 'Which machines: all, control, worker, or one by its name in ansible/inventory.yml'
+        description: 'Which machines: all, control, worker, or one by its name in ansible/inventory.yml. "all" leaves out puffin, the machine apart'
         default: all
 
 # Never while deploy-stuff.yml applies something.
@@ -26,6 +26,7 @@ permissions:
 
 jobs:
   infra:
+    if: inputs.limit != 'puffin'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,10 +46,36 @@ jobs:
           CONTROL_MACHINE_NAME: ${{ secrets.CONTROL_MACHINE_NAME }}
           WORKER_MACHINE_NAME: ${{ secrets.WORKER_MACHINE_NAME }}
           WORKER_PARIS_MACHINE_NAME: ${{ secrets.WORKER_PARIS_MACHINE_NAME }}
-          PUFFIN_MACHINE_NAME: ${{ secrets.PUFFIN_MACHINE_NAME }}
           TAGS: ${{ inputs.tags }}
           LIMIT: ${{ inputs.limit }}
-        run: ansible-playbook playbook.yml --tags "$TAGS" --limit "$LIMIT"
+        run: ansible-playbook playbook.yml --tags "$TAGS" --limit "$LIMIT:!apart"
 
       - name: The nodes now
+        run: ssh control k3s kubectl get nodes
+
+  # On its own, and with nothing in the job that opens the others: see deploy-stuff.yml.
+  puffin:
+    if: inputs.limit == 'puffin'
+    runs-on: ubuntu-latest
+    environment: puffin
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/cluster
+        with:
+          tailscale-client-id: ${{ secrets.PUFFIN_TAILSCALE_CLIENT_ID }}
+          tag: tag:ci-apart
+          control: ${{ secrets.PUFFIN_MACHINE_NAME }}
+
+      - name: Install Ansible
+        run: pip install --quiet "ansible-core==2.22.*"
+
+      - name: Set the machine up
+        working-directory: ansible
+        env:
+          PUFFIN_MACHINE_NAME: ${{ secrets.PUFFIN_MACHINE_NAME }}
+          TAGS: ${{ inputs.tags }}
+        run: ansible-playbook playbook.yml --tags "$TAGS" --limit puffin
+
+      - name: The node now
         run: ssh control k3s kubectl get nodes

@@ -6,7 +6,8 @@ every value in it was found and is not empty: a failed lookup must never replace
 value. What was left out is listed at the end and makes the run fail, after all the others are
 written. These logs are public, so they get names and reasons, never values.
 
-Needs bw, kubectl, and BW_CLIENTID, BW_CLIENTSECRET and BW_PASSWORD in the environment.
+Needs bw, kubectl, and BW_CLIENTID, BW_CLIENTSECRET and BW_PASSWORD in the environment. With the word
+"puffin" it fills those of the machine apart, over ssh.
 """
 import base64
 import json
@@ -16,7 +17,9 @@ import subprocess
 import sys
 import tomllib
 
-LIST = pathlib.Path(__file__).resolve().parents[2] / (sys.argv[1:] or ["kubernetes"])[0] / "secrets.toml"
+FOLDER = (sys.argv[1:] or ["kubernetes"])[0]
+LIST = pathlib.Path(__file__).resolve().parents[2] / FOLDER / "secrets.toml"
+KUBECTL = ["kubectl"] if FOLDER == "kubernetes" else ["ssh", f"root@{os.environ['PUFFIN_MACHINE_NAME']}", "k3s", "kubectl"]
 
 
 def run(*command, stdin=None, **env):
@@ -83,10 +86,10 @@ def build(wanted, items):
 def main():
     wanted = tomllib.loads(LIST.read_text())
     secrets, problems = build(wanted, vault())
-    there = run("kubectl", "get", "namespaces", "-o", "name").split()
+    there = run(*KUBECTL, "get", "namespaces", "-o", "name").split()
     for namespace in sorted(set(wanted) - {n.removeprefix("namespace/") for n in there}):  # (a new cluster has none of them yet)
-        run("kubectl", "create", "namespace", namespace)
-    print(run("kubectl", "apply", "-f", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": secrets})), end="")
+        run(*KUBECTL, "create", "namespace", namespace)
+    print(run(*KUBECTL, "apply", "-f", "-", stdin=json.dumps({"apiVersion": "v1", "kind": "List", "items": secrets})), end="")
     if problems:
         sys.exit("::error::not synced from Bitwarden, so the cluster keeps what it has: " + "; ".join(problems))
 

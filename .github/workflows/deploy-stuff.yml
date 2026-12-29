@@ -1,6 +1,7 @@
 name: Deploy stuff to the infrastructure
 
-# Makes the cluster what kubernetes/ says. The machines under it are deploy-infra.yml's.
+# Makes the cluster what kubernetes/ says, and the one on the work computer what puffin/ says. The
+# machines under them are deploy-infra.yml's.
 on:
   push:
     branches: [main]
@@ -22,14 +23,6 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Each cluster on its own: one that is away holds nothing back.
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {folder: kubernetes, machine: CONTROL_MACHINE_NAME}
-          - {folder: puffin, machine: PUFFIN_MACHINE_NAME}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,19 +32,45 @@ jobs:
       - uses: ./.github/actions/cluster
         with:
           tailscale-client-id: ${{ secrets.TAILSCALE_CLIENT_ID }}
-          control: ${{ secrets[matrix.machine] }}
+          control: ${{ secrets.CONTROL_MACHINE_NAME }}
 
       - name: Fill the Secrets from Bitwarden
         env:
           BW_CLIENTID: ${{ secrets.BW_CLIENTID }}
           BW_CLIENTSECRET: ${{ secrets.BW_CLIENTSECRET }}
           BW_PASSWORD: ${{ secrets.BW_PASSWORD }}
-        run: .github/scripts/sync-secrets.py ${{ matrix.folder }}
+        run: .github/scripts/sync-secrets.py
 
       # (An app whose secret is missing must not hold back the others.)
-      - name: Apply ${{ matrix.folder }}/
+      - name: Apply kubernetes/
         if: ${{ !cancelled() }}
-        run: .github/scripts/deploy.py ${{ matrix.folder }}
+        run: .github/scripts/deploy.py
+
+      - name: Pods that are not running
+        if: ${{ !cancelled() }}
+        run: kubectl get pods -A | grep -vE ' (Running|Completed) ' || true
+
+  # The work computer is not ours alone, and a machine that this job talks to could answer with anything.
+  # So the job holds nothing that opens the others: no Bitwarden, and (from the environment `puffin`) an
+  # identity on the tailnet that reaches only that machine. Its Secrets go there by hand: see the README.
+  puffin:
+    runs-on: ubuntu-latest
+    environment: puffin
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install helm and kustomize
+        run: .github/scripts/install-tools.sh helm kustomize
+
+      - uses: ./.github/actions/cluster
+        with:
+          tailscale-client-id: ${{ secrets.PUFFIN_TAILSCALE_CLIENT_ID }}
+          tag: tag:ci-apart
+          control: ${{ secrets.PUFFIN_MACHINE_NAME }}
+
+      - name: Apply puffin/
+        run: .github/scripts/deploy.py puffin
 
       - name: Pods that are not running
         if: ${{ !cancelled() }}
