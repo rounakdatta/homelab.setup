@@ -48,7 +48,8 @@ runs:
         ssh -fN control
 
         # Only the keys are taken from its kubeconfig: a whole one can name a program for kubectl to
-        # run, and not every machine is ours alone. (A new machine has none yet.)
+        # run, and not every machine is ours alone. (A new machine has none yet.) The certificate has
+        # the name of the k3s node, and the machine may have another: `kubernetes` is in every one.
         umask 077
         mkdir -p ~/.kube
         theirs=$(ssh control 'cat /etc/rancher/k3s/k3s.yaml 2>/dev/null || true')
@@ -56,7 +57,7 @@ runs:
         cat > ~/.kube/config <<END
         apiVersion: v1
         kind: Config
-        clusters: [{name: it, cluster: {server: "https://$CONTROL:6443", certificate-authority-data: "$(key certificate-authority-data)"}}]
+        clusters: [{name: it, cluster: {server: "https://$CONTROL:6443", tls-server-name: kubernetes, certificate-authority-data: "$(key certificate-authority-data)"}}]
         users: [{name: it, user: {client-certificate-data: "$(key client-certificate-data)", client-key-data: "$(key client-key-data)"}}]
         contexts: [{name: it, context: {cluster: it, user: it}}]
         current-context: it
