@@ -11,7 +11,7 @@ namespace: apps
 helmCharts:
   - name: agentfest
     repo: oci://ghcr.io/rounakdatta/charts
-    version: 0.2.37 # (the next one is for the worker, too: take out the patch below)
+    version: 0.2.40
     releaseName: agentfest
     namespace: apps
     valuesFile: values.yaml
@@ -30,13 +30,6 @@ configMapGenerator:
       - tidy/tidy.py
 
 patches:
-  # Paris is one image ahead: jobs run side by side there from 0.2.38 on, and a new image for
-  # agentfest itself waits until its chats can be restarted.
-  - target: {kind: Deployment, name: agentfest-worker-paris}
-    patch: |
-      - op: replace
-        path: /spec/template/spec/containers/0/image
-        value: ghcr.io/rounakdatta/agentfest:0.2.38
   # What agents remember, in every version, on a volume the nightly backup takes along (the home
   # itself is left out of it). `lend run` fills it, whether or not the work computer is there.
   - target: {kind: Deployment, name: agentfest}

@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/rounakdatta/agentfest
-  tag: "0.2.37"
+  tag: "0.2.40"
 
 # Pin the self-updating components to exact versions rather than tracking
 # "latest", so upgrades are deliberate and reproducible. Bump after reviewing
@@ -111,9 +111,10 @@ workers:
 
 # The work computer (puffin/) keeps no passwords and no logins: this one stays connected to it and
 # lends it both, and the addresses below (dotfiles, configs/lend). Never the reverse: nothing there
-# can call here. agentfest/lend_key is the way in, the host key is puffin/door_host_key's public half.
+# can call here. agentfest/lend_key is the way in, agentfest/lend_to the address, and the host key is
+# puffin/door_host_key's public half.
 extraEnv:
-  - {name: LEND_TO, value: "rounak@PUFFIN:2222"}
+  - {name: LEND_TO, valueFrom: {secretKeyRef: {name: festie-secrets, key: lend_to, optional: true}}}
   - {name: LEND_HOST_KEY, value: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBMcTiDyjGCZmwr6E1GTluFh/C3uQ6II3EOiTKXF339Q}
   - {name: LEND_KEY, value: /run/secrets/agentfest/lend}
   - {name: LEND_KEPT, value: /kept}
