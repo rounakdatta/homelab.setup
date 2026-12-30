@@ -1,0 +1,12 @@
+---
+# Where home comes in. Only the private network gets to it (roles/edge-firewall). It is a Service and
+# no hostPort because the pod has home's address as its own (kustomization.yaml), so it takes nothing
+# that comes from there. What comes through a Service has this machine's address.
+apiVersion: v1
+kind: Service
+metadata: {name: agentfest-door}
+spec:
+  type: NodePort
+  publishNotReadyAddresses: true # (Paseo there may be starting or busy: the door is not)
+  selector: {app.kubernetes.io/instance: agentfest, app.kubernetes.io/name: agentfest}
+  ports: [{port: 2222, nodePort: 32222}]

@@ -1,0 +1,24 @@
+#!/bin/bash
+# Opens this machine's encrypted disk and starts what lives on it. Managed by homelab.setup (ansible/roles/locked-disk).
+#
+#   homelab-open-disk status     "open" or "locked"
+#   homelab-open-disk            the key comes in on stdin; it is never written down here
+#
+# Home calls it over ssh with a key that may run this and nothing else (SSH_ORIGINAL_COMMAND says which of the two).
+set -euo pipefail
+is_open() { mountpoint -q /data && mountpoint -q /var/lib/rancher; }
+case "${SSH_ORIGINAL_COMMAND:-${1:-open}}" in
+  status) is_open && echo open || echo locked; exit 0 ;;
+  open) ;;
+  *) echo "status or open" >&2; exit 2 ;;
+esac
+if is_open; then echo open; exit 0; fi
+if [ ! -e /dev/mapper/data ]; then
+  cryptsetup open --key-file - /dev/disk/by-label/data data
+fi
+mountpoint -q /data || mount /data
+awk '$1 ~ "^/data/" && $3 == "none" { print $2 }' /etc/fstab | while read -r path; do
+  mountpoint -q "$path" || mount "$path"
+done
+systemctl start --no-block k3s 2>/dev/null || true  # (not there yet when the machine is new)
+is_open && echo open

@@ -31,14 +31,14 @@ class Fakes(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.at = pathlib.Path(folder.name)
-        for name in ("kubectl", "bw", "kustomize"):
+        for name in ("kubectl", "bw", "kustomize", "ssh"):
             (self.at / name).write_text(FAKE)
             (self.at / name).chmod(0o755)
 
     def run_script(self, name, answers, *words):
         (self.at / "answers.json").write_text(json.dumps(answers))
         done = subprocess.run([sys.executable, HERE / name, *words], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                              env={**os.environ, "PATH": f"{self.at}:{os.environ['PATH']}", "BW_PASSWORD": "x"})
+                              env={**os.environ, "PATH": f"{self.at}:{os.environ['PATH']}", "BW_PASSWORD": "x", "PUFFIN_MACHINE_NAME": "there"})
         asked = [json.loads(line) for line in (self.at / "asked").read_text().splitlines()]
         return done, asked
 
@@ -48,14 +48,15 @@ class Secrets(Fakes):
     ITEMS = [{"name": "app/key", "login": {"password": "s3cret"}}, {"name": "app/pem", "notes": "line\nline\n", "login": None},
              {"name": "app/two", "login": {"password": "1"}}, {"name": "app/two", "login": {"password": "2"}}, {"name": "app/blank", "login": {"password": ""}}]
 
-    def sync(self, **changed):
+    def sync(self, *folder, **changed):
         scripts = self.at / ".github/scripts"
         scripts.mkdir(parents=True)
         (scripts / "sync-secrets.py").write_text((HERE / "sync-secrets.py").read_text())
-        (self.at / "kubernetes").mkdir()
-        (self.at / "kubernetes/secrets.toml").write_text(self.WANTED)
+        for name in ("kubernetes", "puffin"):
+            (self.at / name).mkdir()
+            (self.at / name / "secrets.toml").write_text(self.WANTED if name == "kubernetes" else '[apps.own]\nkey = "app/key"\n')
         return self.run_script(scripts / "sync-secrets.py", {
-            "bw unlock": [0, "session"], "bw list": [0, json.dumps(self.ITEMS)], "kubectl get namespaces": [0, "namespace/apps"], "kubectl apply": [0, "applied"], **changed})
+            "bw unlock": [0, "session"], "bw list": [0, json.dumps(self.ITEMS)], "kubectl get namespaces": [0, "namespace/apps"], "kubectl apply": [0, "applied"], **changed}, *folder)
 
     def test_only_whole_secrets_are_written(self):
         done, asked = self.sync()
@@ -72,6 +73,12 @@ class Secrets(Fakes):
         for part in ("apps/lost: app/none (no such item)", "apps/twice: app/two (2 items have this name)", "new/empty: app/blank (empty)"):
             self.assertIn(part, done.stderr)
         self.assertNotIn("s3cret", done.stdout + done.stderr)
+
+    def test_the_machine_apart_gets_its_own_over_ssh(self):
+        done, asked = self.sync("puffin", **{"ssh root@there k3s kubectl": [0, ""]})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual([words.split(" ")[:5] for words, given in asked if given], [["ssh", "root@there", "k3s", "kubectl", "apply"]])
+        self.assertFalse([words for words, _ in asked if words.startswith("kubectl")])
 
     def test_an_error_is_not_repeated(self):
         done, _ = self.sync(**{"kubectl apply": [1, "invalid: s3cret"]})

@@ -1,0 +1,10 @@
+---
+# Everything that runs on the work computer: a second agentfest and nothing else. It is a cluster of
+# its own, not a node of the home's, since a node holds what opens the whole cluster.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - ../kubernetes/infrastructure/local-path/
+  - agentfest/

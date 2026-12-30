@@ -1,5 +1,5 @@
 name: Reach the cluster
-description: Joins the tailnet as tag:ci, hides its addresses from this public log, and sets up `ssh control` and kubectl
+description: Joins the tailnet, hides its addresses from this public log, and sets up `ssh control` and kubectl
 
 # The job needs `id-token: write`: GitHub vouches for the run to Tailscale, so no Tailscale key is
 # stored in this repository.
@@ -10,6 +10,9 @@ inputs:
   control:
     description: Machine name of the control plane
     required: true
+  tag:
+    description: What it is on the tailnet, and so what it reaches
+    default: tag:ci
 
 runs:
   using: composite
@@ -18,7 +21,9 @@ runs:
       with:
         oauth-client-id: ${{ inputs.tailscale-client-id }}
         audience: api.tailscale.com/${{ inputs.tailscale-client-id }}
-        tags: tag:ci
+        tags: ${{ inputs.tag }}
+        # The cache is one for all jobs here, and one of them talks to a machine that is not ours alone.
+        use-cache: 'false'
 
     - name: Set up ssh and kubectl
       shell: bash
@@ -42,8 +47,18 @@ runs:
         END
         ssh -fN control
 
+        # Only the keys are taken from its kubeconfig: a whole one can name a program for kubectl to
+        # run, and not every machine is ours alone. (A new machine has none yet.)
+        umask 077
         mkdir -p ~/.kube
-        # (a new machine has none yet)
-        ssh control 'cat /etc/rancher/k3s/k3s.yaml 2>/dev/null || true' | sed "s|//127.0.0.1:|//$CONTROL:|" > ~/.kube/config
-        chmod 600 ~/.kube/config
+        theirs=$(ssh control 'cat /etc/rancher/k3s/k3s.yaml 2>/dev/null || true')
+        key() { grep -oP "^ +$1: \K[A-Za-z0-9+/=]+$" <<< "$theirs"; }
+        cat > ~/.kube/config <<END
+        apiVersion: v1
+        kind: Config
+        clusters: [{name: it, cluster: {server: "https://$CONTROL:6443", certificate-authority-data: "$(key certificate-authority-data)"}}]
+        users: [{name: it, user: {client-certificate-data: "$(key client-certificate-data)", client-key-data: "$(key client-key-data)"}}]
+        contexts: [{name: it, context: {cluster: it, user: it}}]
+        current-context: it
+        END
         .github/scripts/mask-addresses.sh

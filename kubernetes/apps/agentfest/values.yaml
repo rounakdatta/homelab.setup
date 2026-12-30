@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/rounakdatta/agentfest
-  tag: "0.2.37"
+  tag: "0.2.41"
 
 # Pin the self-updating components to exact versions rather than tracking
 # "latest", so upgrades are deliberate and reproducible. Bump after reviewing
@@ -109,8 +109,25 @@ workers:
   podAnnotations:
     backup.velero.io/backup-volumes-excludes: "home,tmp,dshm"
 
+# The work computer (puffin/) keeps no passwords and no logins: this one stays connected to it and
+# lends it both, and the addresses below (dotfiles, configs/lend). Never the reverse: nothing there
+# can call here. agentfest/lend_key is the way in, agentfest/lend_to the address, and the host key is
+# puffin/door_host_key's public half.
+extraEnv:
+  - {name: LEND_TO, valueFrom: {secretKeyRef: {name: festie-secrets, key: lend_to, optional: true}}}
+  - {name: LEND_HOST_KEY, value: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBMcTiDyjGCZmwr6E1GTluFh/C3uQ6II3EOiTKXF339Q}
+  - {name: LEND_KEY, value: /run/secrets/agentfest/lend}
+  - {name: LEND_KEPT, value: /kept}
+  - {name: LEND_STATUS_PORT, value: "8123"}
+  # Any private site: they all have the one address.
+  - {name: LEND_DOOR, value: vikunja.taptappers.club}
+  # What tools call by its address in the cluster, where no sign-in page is in front: so only what asks
+  # everybody for a key of its own. The left side is where it is found there (hostAliases in puffin/agentfest).
+  - {name: LEND_SERVICES, value: "127.0.0.2:3456=vikunja.apps.svc.cluster.local:3456"}
+
 # dshm cannot outlive the pod, and home is regenerable state whose durable parts live
-# elsewhere, so neither belongs in the nightly backup. ndots:1 because every
+# elsewhere, so neither belongs in the nightly backup. (The agents' notes do: "kept", in
+# kustomization.yaml, holds a copy of every version of them.) ndots:1 because every
 # external lookup otherwise walks five search domains first.
 podAnnotations:
   backup.velero.io/backup-volumes-excludes: "dshm,home"

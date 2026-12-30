@@ -1,0 +1,18 @@
+---
+k3s_unit: k3s
+k3s_server: "{{ inventory_hostname }}"
+# It serves nothing to anyone.
+k3s_leave_out: [traefik, servicelb, metrics-server]
+
+kubelet_reserved:
+  system: {cpu: 250m, memory: 512Mi}
+  kube: {cpu: 250m, memory: 1Gi}
+
+# SSH with a key: the way in when the tailnet is down. The provider's firewall in front lets only
+# home's address try.
+edge_firewall_tcp_ports: []
+edge_firewall_extra_tcp_ports: [22]
+
+# The public half of agentfest/lend_key, with which home opens the disk here and, in the pod, brings
+# what it lends (puffin/agentfest).
+locked_disk_home_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFwdekWDFSJ3McOvMUgmXEmC9yg+4f0YIfwTPvfbkeCv

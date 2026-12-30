@@ -71,7 +71,7 @@
   ansible.builtin.command: >-
     k3s kubectl label node {{ inventory_hostname }} --overwrite
     homelab.setup/region={{ region }} homelab.setup/city={{ city }}
-  delegate_to: "{{ groups.control[0] }}"
+  delegate_to: "{{ k3s_server | default(groups.control[0]) }}"
   register: k3s_labels
   changed_when: "'not labeled' not in k3s_labels.stdout"
   # (a new worker takes a moment to appear)

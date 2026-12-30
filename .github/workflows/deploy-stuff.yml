@@ -1,11 +1,13 @@
 name: Deploy stuff to the infrastructure
 
-# Makes the cluster what kubernetes/ says. The machines under it are deploy-infra.yml's.
+# Makes the cluster what kubernetes/ says, and the one on the work computer what puffin/ says. The
+# machines under them are deploy-infra.yml's.
 on:
   push:
     branches: [main]
     paths:
       - 'kubernetes/**'
+      - 'puffin/**'
       - '.github/workflows/deploy-stuff.yml'
   workflow_dispatch:
 
@@ -43,6 +45,32 @@ jobs:
       - name: Apply kubernetes/
         if: ${{ !cancelled() }}
         run: .github/scripts/deploy.py
+
+      - name: Pods that are not running
+        if: ${{ !cancelled() }}
+        run: kubectl get pods -A | grep -vE ' (Running|Completed) ' || true
+
+  # The work computer is not ours alone, and a machine that this job talks to could answer with anything.
+  # So the job holds nothing that opens the others: no Bitwarden, and (from the environment `puffin`) an
+  # identity on the tailnet that reaches only that machine. Its Secrets go there by hand: see the README.
+  puffin:
+    runs-on: ubuntu-latest
+    environment: puffin
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install helm and kustomize
+        run: .github/scripts/install-tools.sh helm kustomize
+
+      - uses: ./.github/actions/cluster
+        with:
+          tailscale-client-id: ${{ secrets.PUFFIN_TAILSCALE_CLIENT_ID }}
+          tag: tag:ci-apart
+          control: ${{ secrets.PUFFIN_MACHINE_NAME }}
+
+      - name: Apply puffin/
+        run: .github/scripts/deploy.py puffin
 
       - name: Pods that are not running
         if: ${{ !cancelled() }}

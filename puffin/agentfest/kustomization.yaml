@@ -1,0 +1,77 @@
+---
+# The home's agentfest, version and all, as the work computer: the image's other profile (dotfiles,
+# hosts/puffin), this machine's size, and a door through which home comes in and lends what is not
+# here (dotfiles, configs/lend; home's side is in kubernetes/apps/agentfest/values.yaml).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: apps
+
+resources:
+  - ../../kubernetes/apps/agentfest/
+  - door.yaml
+
+patches:
+  # Heavy commands have room here.
+  - target: {name: agentfest-worker.*}
+    patch: |
+      $patch: delete
+      kind: any
+      metadata: {name: any}
+
+  # The notes' copies are kept at home, and home says how this machine is.
+  - target: {name: agentfest-kept|agentfest-lend}
+    patch: |
+      $patch: delete
+      kind: any
+      metadata: {name: any}
+
+  - target: {kind: Deployment, name: agentfest}
+    patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: agentfest}
+      spec:
+        template:
+          spec:
+            # The private sites' names lead to home's address on its private network. In this pod
+            # that address is its own, and the connection carries it home.
+            initContainers:
+              - name: homes-address
+                image: python:3.14-alpine@sha256:5862d971d1f0ae26b258cefa4e893556b1d3aba81bd2ff30888704ad378bab67
+                command: [python3, -Ic, "import socket, subprocess; subprocess.run(['ip', 'address', 'add', socket.gethostbyname('vikunja.taptappers.club') + '/32', 'dev', 'lo'], check=True)"]
+                securityContext:
+                  runAsUser: 0
+                  allowPrivilegeEscalation: false
+                  capabilities: {drop: [ALL], add: [NET_ADMIN]}
+            securityContext:
+              sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "443"}]
+            # As LEND_SERVICES names them at home.
+            hostAliases:
+              - {ip: 127.0.0.2, hostnames: [vikunja.apps.svc.cluster.local]}
+            containers:
+              - name: agentfest
+                env:
+                  - {name: AGENTFEST_PROFILE, value: puffin}
+                  # The public half of agentfest/lend_key.
+                  - {name: AGENTFEST_DOOR_KEY, value: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFwdekWDFSJ3McOvMUgmXEmC9yg+4f0YIfwTPvfbkeCv}
+                  - {name: LEND_TO, $patch: delete}
+                  - {name: LEND_HOST_KEY, $patch: delete}
+                  - {name: LEND_KEY, $patch: delete}
+                  - {name: LEND_DOOR, $patch: delete}
+                  - {name: LEND_SERVICES, $patch: delete}
+                  - {name: LEND_KEPT, $patch: delete}
+                  - {name: LEND_STATUS_PORT, $patch: delete}
+                volumeMounts: [{mountPath: /kept, $patch: delete}]
+                resources:
+                  requests: {cpu: "2", memory: 6Gi}
+                  limits: {cpu: "7", memory: 13Gi}
+            volumes: [{name: kept, $patch: delete}]
+
+  - target: {kind: NetworkPolicy, name: agentfest-netpol}
+    patch: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: agentfest-netpol}
+      spec:
+        ingress: [{ports: [{port: 2222}]}]

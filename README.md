@@ -2,7 +2,7 @@
 
 This repository hosts all the playbooks required to deploy and run my homelab. You have to bring your own hardware, Linux operating system, configuration secrets and *data* though.
 
-My homelab is three x64 machines, one of them at home and two rented, that together run one K3s (lightweight Kubernetes) cluster. It began as a single machine. Tailscale takes care of all the networking required for administration and deployments, and is the only way to reach most of the apps: they answer on the tailnet alone, under their usual `*.taptappers.club` names. Traefik handles ingress with automatic TLS certificates from Let's Encrypt.
+My homelab is three x64 machines, one of them at home and two rented, that together run one K3s (lightweight Kubernetes) cluster. It began as a single machine. A fourth, for work, stands [apart](#a-machine-apart). Tailscale takes care of all the networking required for administration and deployments, and is the only way to reach most of the apps: they answer on the tailnet alone, under their usual `*.taptappers.club` names. Traefik handles ingress with automatic TLS certificates from Let's Encrypt.
 
 ## List of self-hosted applications
 
@@ -56,6 +56,7 @@ My homelab is three x64 machines, one of them at home and two rented, that toget
 |---|---|
 | `ansible/` | The machines: `inventory.yml` names them, and `playbook.yml` has a role each for memory, disk, network, k3s, Traefik's doors and the firewall. |
 | `kubernetes/` | The cluster: a folder per app in `apps/`, next to `databases/`, `infrastructure/` and `tinyauth/`. `secrets.toml` lists every Secret and where in Bitwarden it comes from. |
+| `puffin/` | The same for the machine apart: what its own small cluster runs. |
 | `.github/scripts/` | What the workflows run. The same things work from a laptop: `make help`. |
 
 K3s is a lightweight Kubernetes distribution. Traefik (bundled with K3s) handles all ingress routing with automatic TLS via cert-manager and Let's Encrypt, issued over DNS-01 so a certificate never needs the host to be reachable. Tinyauth sits in front of apps as a forward-auth middleware backed by Google OAuth, so any subset of apps can be put behind a single sign-on with one annotation.
@@ -83,6 +84,21 @@ Most third-party apps are inflated from upstream Helm charts via Kustomize's `he
 3. Run "Deploy infrastructure" for it, or `make infra limit=<name>`.
 
 Pods with a volume stay on the machine that has the volume. Anything else may go there from then on.
+
+### A machine apart
+
+`puffin` is where my coding agents do their work for work. Others can get at the account it is rented with, so it is no node of the cluster. It runs a K3s of its own with one app, and nothing on it can open anything here.
+
+- **Its data is on an encrypted disk** (`ansible/roles/locked-disk`), and only home has the key. After every start K3s waits for it. Home sends it by itself if the provider's log shows that nobody else did anything to the machine. If somebody did, it stays locked and nightwatch tells me; `lend status`, in a chat at home, says who and what, and `lend open --it-was-me` opens it.
+- **It borrows.** Home's agentfest stays connected to it and lends it passwords, one at a time, the signed-in browsers and the private sites, and keeps the agents' notes the same on both (dotfiles, `configs/lend`). The browser with my personal sign-ins only after `lend personal 8h`, in a chat at home. When home hangs up, all of that is gone.
+- **Nothing on it is the only copy.** Once an hour home takes the commits no remote has, the changed files and the chats. `lend spare restore DIR` has them all again.
+- **On the tailnet it is `tag:apart`**, which may reach nothing. Home and the deploys may reach it.
+- **Its deploys are jobs of their own**, with nothing in them that opens anything here, since a machine that isn't mine alone could answer them with anything. What they need is in the GitHub environment `puffin`, for `main` only, and on the tailnet they are `tag:ci-apart`, which reaches only this machine. They can't open Bitwarden, so its Secrets go there by hand: `make secrets to=puffin`.
+- `puffin/` is `kubernetes/apps/agentfest` with a few patches, so a new version goes to both.
+
+To make one: rent it with a second, empty disk, then "A new machine" above, in the group `apart`. The top of `roles/locked-disk/tasks/main.yml` says how the disk is made. Its key goes into the password store, with what `configs/lend/disk.py` in dotfiles wants to know beside it.
+
+To give it back: `cryptsetup erase` its disk, so that no copy of it can ever be opened, and delete the key. Then the machine can go, and here `puffin/`, the group `apart`, `LEND_*` in agentfest's `values.yaml` and nightwatch's `work-computer` checks. Nothing else depends on it.
 
 ## Philosophy
 

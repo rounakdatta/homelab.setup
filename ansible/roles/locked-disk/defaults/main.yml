@@ -1,0 +1,7 @@
+---
+# What lives on the encrypted disk. Each is a folder of its own there, mounted where k3s expects it.
+locked_disk_folders:
+  - {name: rancher, path: /var/lib/rancher}  # images, volumes, the cluster's own store and keys
+  - {name: kubelet, path: /var/lib/kubelet}  # what pods write outside their volumes
+  - {name: pod-logs, path: /var/log/pods}
+  - {name: etc-rancher, path: /etc/rancher}  # the cluster's admin login

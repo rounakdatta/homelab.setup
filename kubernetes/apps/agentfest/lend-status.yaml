@@ -1,0 +1,15 @@
+---
+# How the work computer is, for nightwatch (its work-computer checks): `lend run` says when the notes
+# were last the same on both sides, when the work there was last copied, and how often others did
+# something to that machine. Nothing else.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agentfest-lend
+  namespace: apps
+spec:
+  selector:
+    app.kubernetes.io/name: agentfest
+    app.kubernetes.io/instance: agentfest
+  ports:
+    - port: 8123
