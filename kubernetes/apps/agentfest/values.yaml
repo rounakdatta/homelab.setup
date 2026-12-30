@@ -1,6 +1,6 @@
 image:
   repository: ghcr.io/rounakdatta/agentfest
-  tag: "0.2.43"
+  tag: "0.2.44"
 
 # Pin the self-updating components to exact versions rather than tracking
 # "latest", so upgrades are deliberate and reproducible. Bump after reviewing
@@ -123,7 +123,11 @@ extraEnv:
   - {name: LEND_DOOR, value: vikunja.taptappers.club}
   # What tools call by its address in the cluster, where no sign-in page is in front: so only what asks
   # everybody for a key of its own. The left side is where it is found there (hostAliases in puffin/agentfest).
-  - {name: LEND_SERVICES, value: "127.0.0.2:3456=vikunja.apps.svc.cluster.local:3456"}
+  # The private socket pairs the two Ink plugins for work canvas handovers.
+  - name: LEND_SERVICES
+    value: >-
+      127.0.0.2:3456=vikunja.apps.svc.cluster.local:3456
+      /home/rounak/.cache/lend/ink.sock=/home/rounak/.paseo/plugin-data/ink/peer.sock
 
 # dshm cannot outlive the pod, and home is regenerable state whose durable parts live
 # elsewhere, so neither belongs in the nightly backup. (The agents' notes do: "kept", in
