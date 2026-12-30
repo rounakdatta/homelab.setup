@@ -25,6 +25,16 @@
       {% endfor %}
   register: locked_disk_fstab
 
+- name: Places for the settings below
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/systemd/journald.conf.d
+    - /etc/default/grub.d
+    - /etc/systemd/system/{{ k3s_unit }}.service.d
+
 # Memory must not end up on the system disk either: neither as swap (the image names a swap disk,
 # and without one every start waits 90 seconds for it) nor as the dump of a crashed program.
 - name: No swap on a disk
@@ -87,12 +97,6 @@
   ansible.builtin.command: update-grub
   when: locked_disk_boot_menu.changed
 
-- name: A place for k3s's drop-in
-  ansible.builtin.file:
-    path: /etc/systemd/system/{{ k3s_unit }}.service.d
-    state: directory
-    mode: "0755"
-
 - name: k3s waits for it
   ansible.builtin.copy:
     dest: /etc/systemd/system/{{ k3s_unit }}.service.d/20-locked-disk.conf
@@ -117,6 +121,25 @@
     mode: "0600"
 
 - name: Is it open?
+  ansible.builtin.command: /usr/local/sbin/homelab-open-disk status
+  register: locked_disk_before
+  changed_when: false
+
+# (Only while the machine is new: it was opened by hand, and nothing is on it yet.)
+- name: A new disk gets its folders, and they go where they belong
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      mkdir -p /data
+      mountpoint -q /data || mount /data
+      {% for folder in locked_disk_folders %}
+      mkdir -p /data/{{ folder.name }} {{ folder.path }}
+      {% endfor %}
+      /usr/local/sbin/homelab-open-disk < /dev/null
+    removes: /dev/mapper/data
+  when: locked_disk_before.stdout != 'open'
+
+- name: Is it open now?
   ansible.builtin.command: /usr/local/sbin/homelab-open-disk status
   register: locked_disk_status
   changed_when: false
