@@ -9,6 +9,7 @@ namespace: apps
 
 resources:
   - ../../kubernetes/apps/agentfest/
+  - door.yaml
 
 patches:
   # Heavy commands have room here.
@@ -62,8 +63,6 @@ patches:
                   - {name: LEND_KEPT, $patch: delete}
                   - {name: LEND_STATUS_PORT, $patch: delete}
                 volumeMounts: [{mountPath: /kept, $patch: delete}]
-                # On the machine itself, where only its private network can reach it (roles/edge-firewall).
-                ports: [{name: door, containerPort: 2222, hostPort: 2222}]
                 resources:
                   requests: {cpu: "2", memory: 6Gi}
                   limits: {cpu: "7", memory: 13Gi}
