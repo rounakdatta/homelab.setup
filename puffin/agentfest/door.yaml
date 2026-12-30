@@ -7,5 +7,6 @@ kind: Service
 metadata: {name: agentfest-door}
 spec:
   type: NodePort
+  publishNotReadyAddresses: true # (Paseo there may be starting or busy: the door is not)
   selector: {app.kubernetes.io/instance: agentfest, app.kubernetes.io/name: agentfest}
   ports: [{port: 2222, nodePort: 32222}]
