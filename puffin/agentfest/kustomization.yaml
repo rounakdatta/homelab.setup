@@ -34,6 +34,7 @@ patches:
       spec:
         template:
           spec:
+            hostname: puffin # (what the Paseo app calls it)
             # The private sites' names lead to home's address on its private network. In this pod
             # that address is its own, and the connection carries it home.
             initContainers:
